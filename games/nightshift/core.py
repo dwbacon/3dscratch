@@ -12,6 +12,7 @@
 from world import *
 from models import MODEL_TOP
 from models_env import K_KEY_HOOK
+from kinds3 import *
 
 LABEL_RANGE = 4.5
 LABEL_CONE = 0.94               # cos(~20 deg) from the view direction
@@ -22,6 +23,14 @@ KIND_LABEL = ["", "", "", "",
               "MOP", "MOP BUCKET", "COFFEE MACHINE", "COFFEE", "REGISTER", "STOCK BOX",
               "TRASH CAN", "PUMP", "CCTV MONITOR", "PHONE", "", "TRASH BAG", "DUMPSTER",
               "OLD PHOTO", "PUNCH CLOCK", "BREAKER PANEL", "OPEN SIGN"]
+
+
+def core_kind_label(k):
+    if k <= 20:
+        return KIND_LABEL[k]
+    if k >= K3_FIRST:
+        return KIND3_LABEL[k - K3_FIRST]
+    return KIND_USE_LABEL_LO[k]
 
 
 def core_init():
@@ -51,6 +60,7 @@ def core_new_game():
     npc_init()
     tasks_init()
     ui_new_game()
+    money_init()
     core_init()
 
 
@@ -107,8 +117,8 @@ def core_update():
     best_score = 0
     for i in range(len(obj_k)):
         k = obj_k[i]
-        if k >= 4 and k <= 20 and obj_hide[i] == 0:
-            if KIND_LABEL[k] != "":
+        if k >= 4 and k <= K3_LAST and obj_hide[i] == 0:
+            if core_kind_label(k) != "":
                 rx = obj_x[i] - px
                 ry = obj_y[i] - py
                 d = math.sqrt(rx * rx + ry * ry) + 0.001
@@ -125,7 +135,7 @@ def core_update():
             screen_point(obj_x[best], obj_y[best], top)
             if sp_d > 0:
                 d = math.sqrt((obj_x[best] - px) ** 2 + (obj_y[best] - py) ** 2)
-                core_label = KIND_LABEL[obj_k[best]]
+                core_label = core_kind_label(obj_k[best])
                 core_label_x = max(-200, min(200, sp_x))
                 core_label_y = max(-120, min(150, sp_y + 14))
                 core_label_size = 2 if d < 2.6 else 1

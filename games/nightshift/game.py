@@ -17,6 +17,7 @@ from audio import *
 from npc import *
 from tasks import *
 from story import *
+from money import *
 from core import *
 
 
@@ -47,10 +48,12 @@ with sprite("Game", costumes=[("canvas", "assets/canvas.svg", 800, 600)], visibl
                 story_update()
                 npc_update()
                 tasks_update()
+                money_update()
                 core_update()
             if game_state == "playing" or game_state == "paused":
                 render_world()
                 core_draw()
+                money_draw()
             ui_draw()               # menus/settings/ending clear the pen layer themselves
             frames += 1
             if frames % 15 == 0:
