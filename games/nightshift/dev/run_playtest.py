@@ -1,6 +1,6 @@
 """Run the playtest bot with a long wall-clock limit (`scratchpy run` has no --max-wall-ms).
 
-  python3 games/nightshift/dev/run_playtest.py [variant] [frames] [max_wall_ms] [--snap DIR]
+  python3 games/nightshift/dev/run_playtest.py [variant] [frames] [max_wall_ms] [--snap DIR] [--seed N]
   variant: danny (default) | dawn | caught | arrested
 
 --snap DIR: compile from a snapshot of games/nightshift (other agents' files frozen at a
@@ -25,6 +25,11 @@ MINE = ["tasks.py", "npc.py", "story.py", "script_lines.py"]
 args = [a for a in sys.argv[1:]]
 snap = None
 take = False
+seed = 1
+if "--seed" in args:
+    i = args.index("--seed")
+    seed = int(args[i + 1])
+    del args[i:i + 2]
 for flag in ("--snap", "--take-snap"):
     if flag in args:
         i = args.index(flag)
@@ -48,7 +53,7 @@ if snap is not None:
     src = dst / "dev" / "playtest.py"
 with tempfile.TemporaryDirectory() as tmp:
     sb3 = _sb3_for(src, tmp)
-    r = run_sb3(str(sb3), frames=frames, until_idle=False, answer=variant, max_wall_ms=wall)
+    r = run_sb3(str(sb3), frames=frames, until_idle=False, answer=variant, max_wall_ms=wall, seed=seed)
 for s in r.get("says", []):
     print(s["message"])
 print(f"-- {r.get('frames')} frames ({r.get('simulatedMs')} ms simulated, {r.get('wallMs')} ms real)")

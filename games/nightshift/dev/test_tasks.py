@@ -87,7 +87,7 @@ def report(name):
 
 def do_step(n):
     """One scripted action; returns frames to wait before the next step (0 = done)."""
-    global act, power_on, light_level, t_npc_wait, px, py, t_cust
+    global act, power_on, light_level, t_npc_wait, px, py, yaw, t_cust
     if n == 0:
         stand_at_obj(task_o_punch)
         press("e")

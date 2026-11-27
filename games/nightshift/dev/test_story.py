@@ -89,7 +89,8 @@ def npc_clear():
 
 
 with stage():
-    declare(game_state="playing", set_sens=50, set_volume=80, set_music=70, set_subs=1, set_quality=1)
+    declare(game_state="playing", set_sens=50, set_volume=80, set_music=70, set_subs=1, set_quality=1,
+            npc_queue_len=0, npc_count=0, flashlight_on=0)
 
 
 with sprite("Test"):

@@ -383,8 +383,8 @@ def task_find_target():
     if task_spill_dec >= 0:
         if dec_a[task_spill_dec] > 0:
             s = task_score(task_spill_x, task_spill_y, 0, TASK_SPILL_REACH)
-            if held == "mop":
-                s = s * 0.5         # while mopping, the spill wins over things around it
+            if held == "mop" and task_mop_wet > 0:
+                s = s * 0.5         # while mopping (wet mop), the spill wins over things around it
             if s < best:
                 best = s
                 task_tk = TS_SPILL
@@ -492,6 +492,9 @@ def task_prompt_for(k, o):
         if held == "mop":
             if task_mop_wet > 0:
                 return "[R] Mop the spill"
+            if task_bucket_water > 0 and obj_hide[task_o_bucket] == 0:
+                if (obj_x[task_o_bucket] - px) ** 2 + (obj_y[task_o_bucket] - py) ** 2 < (TASK_REACH + 0.4) ** 2:
+                    return "[E] Dip the mop in the bucket"
             return "The mop is dry - dip it in the bucket"
         return "Sticky soda spill - get the mop and bucket"
     if k >= TS_EXTRA:
@@ -645,6 +648,11 @@ def task_interact(k, o):
     elif k == TS_SHELF:
         if held == "box" and task_restock_fill < TASK_BOX_ITEMS:
             task_stock_item()
+    elif k == TS_SPILL:
+        # dry mop aimed at the spill with the bucket right there: dip it (no fiddly re-aiming)
+        if held == "mop" and task_mop_wet <= 0 and task_bucket_water > 0 and obj_hide[task_o_bucket] == 0:
+            if (obj_x[task_o_bucket] - px) ** 2 + (obj_y[task_o_bucket] - py) ** 2 < (TASK_REACH + 0.4) ** 2:
+                task_interact(K_BUCKET, task_o_bucket)
     elif k == TS_MOPRACK:
         if held == "mop":
             obj_x[task_held_obj] = SPOT_MOP_X
@@ -878,6 +886,9 @@ def task_drop():
         if walkable(dx, dy, 0.12) == 0 and task_floor_z(dx, dy) == 0:
             dx = px + cosd(yaw) * 0.3
             dy = py + sind(yaw) * 0.3
+            if walkable(dx, dy, 0.08) == 0 and task_floor_z(dx, dy) == 0:
+                dx = px             # facing a shelf/wall: put it down at your feet (never lose the bucket)
+                dy = py
         obj_x[o] = dx
         obj_y[o] = dy
         obj_z[o] = task_floor_z(dx, dy)

@@ -27,8 +27,8 @@ Globals written (read by story/ui/tasks)
   npc_gil_result                 0 pending, 1 calmed, 2 left on his own, 3 sent away, 4 hurt
   npc_walkouts                   customers who left without being rung up
   npc_count, npc_queue_len, npc_panic (1 while someone flees/fights), npc_debug
-Doors: door ids are assigned in map scan order of each door's first cell
-(front glass door 0, back-room door 1, office 2, restroom 3, back exit 4); see npc_door_of.
+Doors: door ids come from world.py DOOR_ID (front glass door 0, back-room door 1,
+office 2, restroom 3, back exit 4); see npc_door_of.
 """
 
 from world import *
@@ -56,7 +56,6 @@ NPC_WALK = [0 if SOLID[i] == 1 else
                        (ENVP_X[e] - (i % MAP_W + 0.5) * CELL) ** 2 + (ENVP_Y[e] - (i // MAP_W + 0.5) * CELL) ** 2
                        < MODEL_SOLID[ENVP_K[e]] ** 2]) > 0 else 1)
             for i in range(MAP_W * MAP_H)]
-NPC_DOORCELL = [1 if TYPE[i] == LEGEND.index("D") or TYPE[i] == LEGEND.index("d") or TYPE[i] == LEGEND.index("E") else 0 for i in range(MAP_W * MAP_H)]
 NPC_FRONTCELL = [1 if TYPE[i] == LEGEND.index("D") else 0 for i in range(MAP_W * MAP_H)]
 # sight blockers: tall things, except glass (windows, front door); interior doors are checked live
 NPC_OPAQUE = [1 if LO[i] >= 1.5 and TYPE[i] != LEGEND.index("G") and TYPE[i] != LEGEND.index("D") else 0 for i in range(MAP_W * MAP_H)]
@@ -138,14 +137,19 @@ BROWSE_X = [c * CELL for c in [10.5, 16.5, 22.5, 13.5, 19.5, 11.5, 24.5, 9.5, 21
 BROWSE_Y = [c * CELL for c in [17.5, 17.5, 17.5, 20.5, 21.5, 24.5, 25.5, 29.5, 29.5, 28.5, 17.5, 22.5]]
 BROWSE_YAW = [90, 90, 90, 270, 90, 270, 90, 90, 90, 270, 180, 180]
 N_BROWSE = 12
-PATROL_X = [c * CELL for c in [5.5, 20, 30.5, 31.5, 18.5, 4.5, 12.5, 6, 30, 30.5, 6, 29, 40, 38, 36, 42]]
-PATROL_Y = [c * CELL for c in [32.5, 32.5, 33.5, 40.5, 40.5, 39.5, 36.5, 14.5, 14.5, 22, 25, 29.5, 24, 28.5, 34, 38]]
-N_PATROL = 16
-GLIMPSE_ESC_X = [c * CELL for c in [46.5, 0.5, 0.5, 27.5, 27.5]]
-GLIMPSE_ESC_Y = [c * CELL for c in [9.5, 11.2, 44.5, 36.5, 36.5]]
+PATROL_X = [c * CELL for c in [5.5, 20, 30.5, 31.5, 18.5, 4.5, 12.5, 6, 30, 30.5, 6, 29, 40, 38, 36, 42, 20.4]]
+PATROL_Y = [c * CELL for c in [32.5, 32.5, 33.5, 40.5, 40.5, 39.5, 36.5, 14.5, 14.5, 22, 25, 29.5, 24, 28.5, 34, 38, 37.6]]
+N_PATROL = 17
+PATROL_RESTROOM = 16                 # outside the restroom door: he stops and tries the handle
+RAY_DRAWN = 0.35                     # hunt: chance a patrol leg heads for the stop nearest the player
+# where each glimpse slips away to (spot 2, by the shed: back into the shed)
+GLIMPSE_ESC_X = [46.5 * CELL, 0.5 * CELL, SPOT_SHED_X, 27.5 * CELL, 27.5 * CELL]
+GLIMPSE_ESC_Y = [9.5 * CELL, 11.2 * CELL, SPOT_SHED_Y, 36.5 * CELL, 36.5 * CELL]
 # act 3: where Ray appears (alley, by his shed) before walking in through the back exit
-NPC_RAY_ENTRY_X = SPOT_EXIT_X + 1.5
-NPC_RAY_ENTRY_Y = SPOT_EXIT_Y + 2.4
+NPC_FROM_SHED = 99
+RAY_SHED_WAIT = 18                   # s he lingers at the shed after cutting the power
+NPC_RAY_ENTRY_X = SPOT_SHED_X           # he steps out of his storm shed ...
+NPC_RAY_ENTRY_Y = SPOT_SHED_Y           # ... and walks in through the back exit
 # cars park beside the pump islands: pumps 1, 3 north lane, 2, 4 south lane
 CAR_PARK_Y = [2.6, 5.8, 2.6, 5.8]
 CAR_ROAD_Y = 0.6
@@ -153,6 +157,8 @@ CAR_ROAD_Y = 0.6
 NPC_WALK_SPEED = 1.25
 NPC_RUN_SPEED = 3.0
 RAY_CHASE_SPEED = 2.4
+RAY_STALK_CHASE = 1.9                # before 3:00 AM: faster than walking, slower than running
+RAY_SPOT_PAUSE = 0.9                 # he stops and stares for a beat when he first sees you
 
 
 def npc_init():
@@ -231,18 +237,10 @@ def npc_init():
     npc_fcell = [-1] * NPC_SLOTS
     npc_fd = [-1] * (NPC_SLOTS * NCELL)
     npc_bq = [0] * NCELL
-    # door ids in scan order; a door cell continues the door to its left or above
+    # door id per cell: world.py DOOR_ID (0 front, 1 back room, 2 office, 3 restroom, 4 exit)
     npc_door_of = [-1] * NCELL
-    init_nd = 0
     for c in range(NCELL):
-        if NPC_DOORCELL[c] == 1:
-            if c % MAP_W > 0 and npc_door_of[c - 1] >= 0 and TYPE[c - 1] == TYPE[c]:
-                npc_door_of[c] = npc_door_of[c - 1]
-            elif c >= MAP_W and npc_door_of[c - MAP_W] >= 0 and TYPE[c - MAP_W] == TYPE[c]:
-                npc_door_of[c] = npc_door_of[c - MAP_W]
-            else:
-                npc_door_of[c] = init_nd
-                init_nd += 1
+        npc_door_of[c] = DOOR_ID[c]
 
 
 # ------------------------------------------------------------------ helpers
@@ -822,16 +820,19 @@ def npc_set_ray_mode(mode):
         if set_ray_mode_d > set_ray_mode_bd and set_ray_mode_d * CELL < 27:
             set_ray_mode_bd = set_ray_mode_d
             set_ray_mode_best = k
-    if py < SPOT_EXIT_Y - 1.5:
+    set_ray_mode_ex = npc_fd[npc_snap(npc_cell(SPOT_EXIT_X, SPOT_EXIT_Y - 1.0))]
+    if py < SPOT_EXIT_Y - 1.5 and set_ray_mode_ex * CELL > 12:
         # he comes from his shed in the alley, in through the back exit (forcing it if it's shut)
         set_ray_mode_n = npc_new(R_HUNTER, NPC_K_RAY, NPC_RAY_ENTRY_X, NPC_RAY_ENTRY_Y, 270)
         if set_ray_mode_n < 0:
             return
-        npc_st[set_ray_mode_n] = ST_R_PATROL
-        npc_n[set_ray_mode_n] = 0
-        npc_goto(set_ray_mode_n, PATROL_X[0], PATROL_Y[0])
+        # he stands at the shed door for a while first (visible on the alley camera)
+        npc_st[set_ray_mode_n] = ST_R_LOOK
+        npc_t[set_ray_mode_n] = RAY_SHED_WAIT
+        npc_face[set_ray_mode_n] = 270
+        npc_n[set_ray_mode_n] = NPC_FROM_SHED
     else:
-        # the player is out in the alley: start him inside, at the far patrol point
+        # the player is in the alley or right by the exit: start him at the far patrol point
         set_ray_mode_n = npc_new(R_HUNTER, NPC_K_RAY, PATROL_X[set_ray_mode_best], PATROL_Y[set_ray_mode_best], 0)
         if set_ray_mode_n < 0:
             return
@@ -1127,7 +1128,7 @@ def npc_face_player(n, rate):
 
 
 def npc_update_person(n):
-    global npc_walkouts, npc_gil_result, npc_gil, health, npc_panic, npc_coins_obj
+    global npc_walkouts, npc_gil_result, npc_gil, health, npc_panic, npc_ray_visited, npc_coins_obj
     update_person_o = npc_obj[n]
     update_person_st = npc_st[n]
     update_person_role = npc_role[n]
@@ -1201,6 +1202,12 @@ def npc_update_person(n):
             if update_person_imp > 20 and npc_said[n] < 2:
                 npc_said[n] = 2
                 npc_say("ray_counting", 0)
+            if update_person_imp > 75:
+                # never rung up: he leaves the coins on the counter and goes (never blocks the line)
+                npc_sfx(n, "coins")
+                npc_say("ray_not_danny", 1)
+                npc_ray_visited = 1
+                npc_leave(n)
         elif update_person_role == R_CUST or update_person_role == R_COP:
             if update_person_first == 1 and npc_said[n] == 0:
                 npc_said[n] = 1
@@ -1434,6 +1441,15 @@ def npc_hunter_patrol(n):
     hunter_patrol_k = random.randint(0, N_PATROL - 1)
     if hunter_patrol_k == npc_n[n]:
         hunter_patrol_k = (hunter_patrol_k + 3) % N_PATROL
+    if npc_ray_mode == "hunt" and random.random() < RAY_DRAWN:
+        # after 3 AM he's drawn toward you: the patrol stop nearest the player (he still has
+        # to see or hear you; outside a shut restroom he only tries the handle and listens)
+        hunter_patrol_bd = 9999
+        for k in range(N_PATROL):
+            hunter_patrol_d = (PATROL_X[k] - px) ** 2 + (PATROL_Y[k] - py) ** 2
+            if hunter_patrol_d < hunter_patrol_bd and k != npc_n[n]:
+                hunter_patrol_bd = hunter_patrol_d
+                hunter_patrol_k = k
     npc_n[n] = hunter_patrol_k
     npc_st[n] = ST_R_PATROL
     npc_goto(n, PATROL_X[hunter_patrol_k], PATROL_Y[hunter_patrol_k])
@@ -1481,7 +1497,7 @@ def npc_update_hunter(n):
             update_hunter_see = npc_los(obj_x[update_hunter_o], obj_y[update_hunter_o], px, py)
         npc_vis[n] = update_hunter_see
     if npc_vis[n] == 1:
-        npc_aware[n] = min(1.5, npc_aware[n] + dt * (3 if update_hunter_hunt == 1 else 1.5))
+        npc_aware[n] = min(1.5, npc_aware[n] + dt * (2.2 if update_hunter_hunt == 1 else 1.2))
         npc_lsx[n] = px
         npc_lsy[n] = py
     else:
@@ -1489,6 +1505,7 @@ def npc_update_hunter(n):
     if npc_aware[n] >= 1 and update_hunter_st != ST_R_CHASE and update_hunter_st != ST_FLINCH and update_hunter_st != ST_R_FORCE:
         npc_st[n] = ST_R_CHASE
         npc_t[n] = 0
+        npc_t2[n] = RAY_SPOT_PAUSE
         update_hunter_st = ST_R_CHASE
         npc_ray_line("ray_hunt_", RAY_HUNT_COUNT, 0)
     # hearing
@@ -1517,27 +1534,44 @@ def npc_update_hunter(n):
             npc_st[n] = ST_R_LOOK
             npc_t[n] = random.uniform(2, 4) if update_hunter_st == ST_R_PATROL else 4
             npc_face[n] = obj_yaw[update_hunter_o]
+            if update_hunter_st == ST_R_PATROL and npc_n[n] == PATROL_RESTROOM and door_open[3] == 0:
+                # a shut restroom door: he rattles the handle and listens (keep still...)
+                npc_sfx(n, "door_rattle")
+                npc_say("ray_door", 0)
+                npc_t[n] = 5
+                npc_face[n] = 180
     elif update_hunter_st == ST_R_LOOK:
         npc_t[n] = npc_t[n] - dt
         npc_turn(update_hunter_o, npc_face[n] + 70 * sind(npc_t[n] * 70), 90)
         obj_anim[update_hunter_o] = obj_anim[update_hunter_o] * 0.85
         if npc_t[n] <= 0:
-            npc_hunter_patrol(n)
+            if npc_n[n] == NPC_FROM_SHED:
+                npc_n[n] = 0                # first stop: inside, through the back exit
+                npc_st[n] = ST_R_PATROL
+                npc_goto(n, PATROL_X[0], PATROL_Y[0])
+            else:
+                npc_hunter_patrol(n)
     elif update_hunter_st == ST_R_CHASE:
+        update_hunter_cspd = RAY_CHASE_SPEED if update_hunter_hunt == 1 else RAY_STALK_CHASE
         if npc_vis[n] == 1:
             npc_t[n] = 0
         else:
             npc_t[n] = npc_t[n] + dt
-        if npc_t[n] > (5 if update_hunter_hunt == 1 else 3):
+        if npc_t2[n] > 0:
+            # spotted you: a beat of staring before he comes (time to turn and run)
+            npc_t2[n] = npc_t2[n] - dt
+            npc_face_player(n, 300)
+            obj_anim[update_hunter_o] = obj_anim[update_hunter_o] * 0.8
+        elif npc_t[n] > (5 if update_hunter_hunt == 1 else 3):
             npc_st[n] = ST_R_SEARCH
             npc_aware[n] = 0
             npc_goto(n, npc_lsx[n], npc_lsy[n])
             npc_ray_line("ray_search_", RAY_SEARCH_COUNT, 0)
         elif npc_vis[n] == 1 and update_hunter_dist < 1.6:
-            npc_move_toward(n, px, py, RAY_CHASE_SPEED, 0)
+            npc_move_toward(n, px, py, update_hunter_cspd, 0)
         else:
             npc_chase_field()
-            update_hunter_r = npc_walk_dyn(n, RAY_CHASE_SPEED)
+            update_hunter_r = npc_walk_dyn(n, update_hunter_cspd)
     elif update_hunter_st == ST_R_FORCE:
         npc_t[n] = npc_t[n] - dt
         npc_t2[n] = npc_t2[n] - dt
@@ -1549,6 +1583,7 @@ def npc_update_hunter(n):
             set_door(npc_door[n], 1)
             npc_sfx(n, "door_force")
             npc_st[n] = npc_prev[n]
+            npc_t2[n] = 0
             if npc_prev[n] == ST_R_CHASE:
                 npc_aware[n] = 1
     elif update_hunter_st == ST_FLINCH:
@@ -1558,6 +1593,7 @@ def npc_update_hunter(n):
             npc_st[n] = ST_R_CHASE
             npc_aware[n] = 1.5
             npc_t[n] = 0
+            npc_t2[n] = 0
     if update_hunter_r == 2:
         npc_prev[n] = npc_st[n]
         npc_st[n] = ST_R_FORCE

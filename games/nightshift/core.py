@@ -25,15 +25,13 @@ KIND_LABEL = ["", "", "", "",
 
 
 def core_init():
-    global core_label, core_label_x, core_label_y, core_label_size, core_label_near, core_e_was, core_q_was, core_act_was
+    global core_label, core_label_x, core_label_y, core_label_size, core_label_near, core_act_was
     core_act_was = -1
     core_label = ""
     core_label_x = 0
     core_label_y = 0
     core_label_size = 1
     core_label_near = 0
-    core_e_was = 0
-    core_q_was = 0
     core_hook_pose_set()
 
 
@@ -98,7 +96,7 @@ def line_of_sight(x, y, z):
 def core_update():
     """After tasks_update: choose the label to show and handle talking to Gil."""
     global core_label, core_label_x, core_label_y, core_label_size, core_label_near
-    global core_e_was, core_q_was, prompt, core_act_was
+    global prompt, core_act_was, health, px, py, yaw
     if act != core_act_was:
         core_act_was = act
         core_hook_pose_set()
@@ -136,8 +134,16 @@ def core_update():
                 if core_label_y > -6 and core_label_y < 12 * core_label_size + 6:
                     core_label_y = 12 * core_label_size + 8
     # --- Gil: talk him down or send him away ---
-    e_down = 1 if key_pressed("e") else 0
-    q_down = 1 if key_pressed("q") else 0
+    # --- knocked down (a customer or the trooper hit back): come to behind the counter ---
+    if health <= 0 and act < 3:
+        health = 40
+        px = SPOT_CLERK_X
+        py = SPOT_CLERK_Y
+        yaw = 90
+        ui_fade(100, 0)
+        ui_fade(0, 3)
+        ui_notify("You come to behind the counter. Your head is pounding.")
+        story_log_add("KNOCKED OUT -> woke behind the counter")
     if npc_gil >= 0 and npc_gil_result == 0 and obj_k[npc_gil] >= 0:
         rx = obj_x[npc_gil] - px
         ry = obj_y[npc_gil] - py
@@ -151,12 +157,11 @@ def core_update():
                 core_label_y = max(-120, min(150, sp_y + 14))
                 core_label_size = 2
                 core_label_near = 1
-            if e_down == 1 and core_e_was == 0:
+            # tasks' edge-detected keys (they also carry the playtest bot's simulated presses)
+            if task_pe == 1:
                 npc_calm(npc_gil)
-            elif q_down == 1 and core_q_was == 0:
+            elif task_pq == 1:
                 npc_send_away(npc_gil)
-    core_e_was = e_down
-    core_q_was = q_down
 
 
 def core_draw():

@@ -561,7 +561,7 @@ def story_act1():
         advance(240, RATE_ACT1)
         # never softlock: if nobody is in line for a while, another car pulls in
         if story_t > story_cust_next:
-            story_cust_next = story_t + 45
+            story_cust_next = story_t + 35
             if npc_queue_len == 0 and npc_count < 3:
                 npc_schedule(0, clock)
                 story_log_add("extra customer (nobody in line)")
@@ -602,15 +602,15 @@ def story_act1():
             story_log_add("Ray comes in for coffee")
             npc_schedule(3, clock + 14)
     elif s == S_RAY:
-        advance(325, RATE_ACT1)
-        if story_t > 45 and story_done[19] == 0:
+        advance(325, story_quiet_rate())
+        if story_t > 30 and story_done[19] == 0:
             story_done[19] = 1
             npc_schedule(0, clock + 2)
-        if story_t > 75 and story_done[13] == 0:
+        if story_t > 50 and story_done[13] == 0:
             story_done[13] = 1
             story_say("sam_after_ray")
             story_say("sam_after_ray_2")
-        if story_t > 95 and clock >= 318:
+        if story_t > 70 and clock >= 318 and npc_queue_len == 0:
             story_goto(S_CALL2, "Answer the phone")
             story_ring("mid")
     elif s == S_CALL2:

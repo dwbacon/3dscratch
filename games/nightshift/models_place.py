@@ -92,7 +92,7 @@ ENV_PLACEMENTS = _PL_BASE + (
     # back room: pallet, hand truck, box stack, extinguisher by the exit
     + [(K_PALLET_BOXES, 6.6 * CELL, 40.7 * CELL, 0, 0),
        (K_HAND_TRUCK, 15 * CELL - 0.14, 39.6 * CELL, 0, 180),
-       (K_BOX_STACK, 22.9 * CELL, 35 * CELL - 0.3, 0, 270),
+       (K_BOX_STACK, 28 * CELL, 35.5 * CELL, 0, 270),
        (K_FIRE_EXT, 11.8 * CELL, 42 * CELL, 0, 270)]
     # restroom: towel dispenser + bin
     + [(K_TOWEL_DISP, 29 * CELL, 36.6 * CELL, 0, 180), (K_SMALL_BIN, 28.4 * CELL, 36.5 * CELL, 0, 0)]

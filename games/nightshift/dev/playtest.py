@@ -34,12 +34,12 @@ from ..story import *
 from ..core import *
 
 BOT_RENDER = 0                 # 1 = also draw the 3D view every frame (slow headless)
-BOT_STATUS_EVERY = 10          # game minutes between status lines
+BOT_STATUS_EVERY = 30          # game minutes between status lines
 GIL_PROMPT = "[E] Talk him down   [Q] Tell him to leave"
 # hiding spots for the evade strategy (cells): office NE, office SE, back room W, restroom,
 # sales floor NW, sales floor SE, back room SE
-HIDE_X = [c * CELL for c in [43.5, 43.5, 4.5, 24.5, 4.5, 44, 30.5]]
-HIDE_Y = [c * CELL for c in [32.5, 41.5, 40.5, 40.5, 15.5, 29.5, 41.5]]
+HIDE_X = [c * CELL for c in [43.5, 43.5, 8.5, 25, 6.5, 44, 30.5]]
+HIDE_Y = [c * CELL for c in [32.5, 41.5, 36.5, 39.5, 14.5, 29.5, 41.5]]
 N_HIDE = 7
 
 
@@ -105,7 +105,7 @@ def bot_find_stand(x, y, z, want, wobj):
         for a in range(16):
             sx = x + cosd(a * 22.5) * d
             sy = y + sind(a * 22.5) * d
-            if walkable(sx, sy, RADIUS + 0.03) == 1:
+            if walkable(sx, sy, RADIUS + 0.03) == 1 and (sx - bot_bad_x) ** 2 + (sy - bot_bad_y) ** 2 > 0.12:
                 c = npc_cell(sx, sy)
                 if c >= 0:
                     pd = npc_fd[base + c]
@@ -254,10 +254,21 @@ def bot_walk(x, y, speed):
         if bot_fd_target != tc:
             bot_bfs(tc)
         if bot_fd[c] < 0:
-            c = bot_snap(c)             # standing between grid cells: head for the nearest one
-            if c >= 0:
-                ax = (c % MAP_W + 0.5) * CELL
-                ay = (math.floor(c / MAP_W) + 0.5) * CELL
+            # standing off the grid (next to a prop): head for the nearest neighbour cell that
+            # leads to the target; if none, walk straight at it
+            cx = c % MAP_W
+            cy = math.floor(c / MAP_W)
+            bn = -1
+            bnd = 99999
+            for k in range(8):
+                n2 = (cy + NPC_DY[k]) * MAP_W + cx + NPC_DX[k]
+                if n2 >= 0 and n2 < NCELL:
+                    if bot_fd[n2] >= 0 and bot_fd[n2] < bnd:
+                        bnd = bot_fd[n2]
+                        bn = n2
+            if bn >= 0:
+                ax = (bn % MAP_W + 0.5) * CELL
+                ay = (math.floor(bn / MAP_W) + 0.5) * CELL
         elif bot_fd[c] > 0:
             k = bot_best(c)
             if k >= 0:
@@ -308,12 +319,7 @@ def bot_walk(x, y, speed):
         if bot_stuck_t > 1.5:
             bot_stuck_t = 0
             bot_stucks += 1
-            bot_log(f"STUCK at ({round(px, 2)}, {round(py, 2)}) going to ({round(ax, 2)}, {round(ay, 2)}); re-gridding + nudge. c {c} fd {bot_fd[c]} tc {tc} ftarget {bot_fd_target} grid_tc {bot_grid[tc]} fd_here {bot_fd[npc_cell(px, py)]}")
-            for gy in range(28, 37):
-                row = ""
-                for gx in range(14, 36):
-                    row = row + " " + str(bot_fd[gy * MAP_W + gx]) + ("" if bot_grid[gy * MAP_W + gx] == 1 else "#")
-                print(f"fd {gy}: {row}")
+            bot_log(f"STUCK at ({round(px, 2)}, {round(py, 2)}) going to ({round(ax, 2)}, {round(ay, 2)}); re-gridding + nudge.")
             bot_make_grid()
             px = px + mdx * 0.5
             py = py + mdy * 0.5
@@ -325,12 +331,20 @@ def bot_walk(x, y, speed):
 def bot_goal(gid, x, y, z, want, wobj, key):
     """Go to a spot that targets (x, y, z) as kind `want` (obj wobj) and press `key`.
     Returns 1 on the frames the key was pressed while targeting it."""
-    global bot_gid, bot_goal_t
+    global bot_gid, bot_goal_t, bot_bad_x, bot_bad_y
     if bot_gid != gid:
         bot_gid = gid
         bot_goal_t = 0
+        bot_bad_x = -99
+        bot_bad_y = -99
         bot_find_stand(x, y, z, want, wobj)
     bot_goal_t += dt
+    if bot_goal_t > 12 and (bot_sx - px) ** 2 + (bot_sy - py) ** 2 < 1.5:
+        # close to the stand spot but can't get onto it (a prop in the way): pick another
+        bot_bad_x = bot_sx
+        bot_bad_y = bot_sy
+        bot_goal_t = 0
+        bot_find_stand(x, y, z, want, wobj)
     if bot_goal_t > 40:
         bot_log(f"goal '{gid}' taking long (40 s); re-planning. at ({round(px, 2)}, {round(py, 2)}) stand ({round(bot_sx, 2)}, {round(bot_sy, 2)}) ok {bot_stand_ok} tk {task_tk} to {task_to} prompt '{prompt}'")
         bot_goal_t = 0
@@ -554,59 +568,164 @@ def bot_ray_near(r):
     return 1 if npc_ray_obj >= 0 and npc_ray_dist < r else 0
 
 
+def bot_danger():
+    """1 while Ray is close or after us (with a few seconds of hysteresis)."""
+    global bot_danger_t
+    if npc_ray_obj >= 0 and npc_ray_mode != "off":
+        rbase = npc_field(npc_snap(npc_cell(npc_ray_x, npc_ray_y))) * NCELL
+        rme = npc_fd[rbase + npc_snap(npc_cell(px, py))]      # his WALKING distance to us
+        if (rme >= 0 and rme * CELL < 9) or npc_ray_state == "chase" or npc_ray_state == "investigate":
+            bot_danger_t = 6
+    bot_danger_t -= dt
+    return 1 if bot_danger_t > 0 else 0
+
+
 def bot_evade():
-    """Dawn strategy: keep away from Ray. Hide crouched in the spot farthest (by path)
-    from him; move away (walk, run if he chases) when he gets close."""
-    global bot_hide, bot_hide_t, crouching, pz, bot_gid
+    """Dawn strategy, what a careful player does with the CCTV in mind:
+    * Ray close (< 6 m) or chasing: run away along his distance field (away from him,
+      never past him),
+    * otherwise go (crouched, quiet) to the hiding spot that is far from Ray and that we
+      reach well before he could; wait there crouched, facing the way he'd come."""
+    global bot_hide, bot_hide_t, crouching, pz, bot_gid, px, py, bot_rme, bot_rme_t, bot_moved_t
     bot_gid = "evade"
     bot_hide_t -= dt
+    if flashlight_on == 1:
+        bot_press("f")                  # hiding: light off (it carries far in the dark)
     chased = 1 if npc_ray_state == "chase" else 0
-    if npc_ray_obj >= 0 and (bot_hide_t <= 0 or (chased == 1 and bot_hide_t <= 1.5)):
-        bot_hide_t = 3
-        rc = npc_snap(npc_cell(npc_ray_x, npc_ray_y))
+    if npc_ray_obj < 0:
+        crouching = 1
+        pz = CROUCH_EYE
+        return 1
+    rc = npc_snap(npc_cell(npc_ray_x, npc_ray_y))
+    rbase = npc_field(rc) * NCELL
+    hidden = 0
+    if MAP[math.floor(py / CELL)][math.floor(px / CELL)] == "r" and door_open[3] == 0:
+        hidden = 1                      # in the restroom with the door shut: stay put, stay quiet
+    if chased == 1 or (npc_ray_dist < 6 and hidden == 0):
+        # flee: step to the neighbour cell farthest from Ray (by his walking distance)
+        c = npc_cell(px, py)
+        cx = c % MAP_W
+        cy = math.floor(c / MAP_W)
+        best = -1
+        bd = npc_fd[rbase + c]
+        for k in range(8):
+            n2 = (cy + NPC_DY[k]) * MAP_W + cx + NPC_DX[k]
+            if n2 >= 0 and n2 < NCELL:
+                if bot_grid[n2] == 1 and npc_door_closed(n2) < 0:
+                    d = npc_fd[rbase + n2]
+                    if d > bd:
+                        bd = d
+                        best = n2
+        if best >= 0:
+            bot_walk((best % MAP_W + 0.5) * CELL, (math.floor(best / MAP_W) + 0.5) * CELL, RUN)
+        else:
+            bot_hide_t = 0
+        bot_hide_t = min(bot_hide_t, 0.5)     # re-pick a hiding spot as soon as it's calmer
+        return 1
+    # Ray coming our way (his walking distance to us shrinking and under ~12 m): move on
+    rme = npc_fd[rbase + npc_snap(npc_cell(px, py))]
+    if hidden == 0 and rme >= 0 and rme < 20 and rme < bot_rme - 1 and bot_hide_t > 0.5 and bot_moved_t <= 0:
+        bot_hide_t = 0
+        bot_moved_t = 4
+        bot_rme = rme
+        bot_log(f"evade: Ray is coming ({round(rme * CELL, 1)} m by path), moving on")
+    bot_moved_t -= dt
+    bot_rme_t -= dt
+    if bot_rme_t <= 0:
+        bot_rme_t = 1.5
+        bot_rme = rme
+    if bot_hide_t <= 0:
+        bot_hide_t = 4
+        bot_bfs(bot_snap(npc_cell(px, py)))    # my walking distances (bot grid)
         rbase = npc_field(rc) * NCELL
         best = -1
-        bd = -1
+        bs = -99999
         for h in range(N_HIDE):
             hc = npc_snap(npc_cell(HIDE_X[h], HIDE_Y[h]))
             if hc >= 0:
-                d = npc_fd[rbase + hc]
-                if d > bd:
-                    bd = d
-                    best = h
+                rd = npc_fd[rbase + hc]
+                md = bot_fd[bot_snap(hc)]
+                if rd >= 0 and md >= 0:
+                    sc = rd - md * 1.3
+                    if h == 3:
+                        sc = sc + 150           # a door that shuts, no window, no patrol stop: the best place
+                    if h <= 1:
+                        sc = sc - 30            # the office: a dead end he checks on his rounds
+                    if rd < md + 6 and npc_ray_dist < 12:
+                        sc = sc - 100           # he'd get there first / we'd walk into him
+                    if h == bot_hide and rme >= 0 and rme < 20 and (h != 3 or door_open[3] == 1):
+                        sc = sc - 60            # he's heading here
+                    if sc > bs:
+                        bs = sc
+                        best = h
+        if best < 0:
+            bot_log("evade: no reachable hiding spot?")
         if best >= 0 and best != bot_hide:
             bot_hide = best
             bot_log(f"evade: hides at spot {best} (Ray {round(npc_ray_dist, 1)} m away, {npc_ray_state})")
     if bot_hide < 0:
         bot_hide = 0
-    speed = WALK
-    if chased == 1 and npc_ray_dist < 8:
-        speed = RUN
-    elif npc_ray_dist > 6:
-        speed = WALK * 0.55
-        crouching = 1
-    if bot_walk(HIDE_X[bot_hide], HIDE_Y[bot_hide], speed) == 1:
+    crouching = 1
+    if bot_hide == 3:
+        # the restroom: get in, shut the door behind us, keep still
+        inside = 1 if MAP[math.floor(py / CELL)][math.floor(px / CELL)] == "r" else 0
+        if inside == 1 and door_open[3] == 1:
+            if bot_walk(23.6 * CELL, 37.5 * CELL, WALK * 0.55) == 1:
+                bot_look(DOOR_X[3], DOOR_Y[3], 1.2)
+                bot_cam()
+                task_find_target()
+                if task_tk == TS_DOOR + 3:
+                    if bot_key_cd <= 0:
+                        bot_log("closes the restroom door behind him")
+                    bot_press("e")
+            pz = CROUCH_EYE
+            return 1
+        if inside == 1 and door_open[3] == 0:
+            pz = CROUCH_EYE             # door shut: crouch and keep still (silent)
+            bot_look(DOOR_X[3], DOOR_Y[3], 1.0)
+            return 1
+    hc = bot_snap(npc_cell(HIDE_X[bot_hide], HIDE_Y[bot_hide]))
+    spd = WALK * 0.55
+    if rme >= 0 and rme < 25:
+        spd = WALK                      # he's close: walk (not crouch) to get away
+        crouching = 0
+    if bot_walk((hc % MAP_W + 0.5) * CELL, (math.floor(hc / MAP_W) + 0.5) * CELL, spd) == 1:
         crouching = 1
         bot_look(npc_ray_x, npc_ray_y, 1.2)
-    if crouching == 1:
-        pz = CROUCH_EYE
+    pz = CROUCH_EYE
     return 1
 
 
 def bot_act3():
-    global bot_cctv_done, bot_gid, crouching, pz, yaw
-    # 1. power: breaker
-    if power_on == 0 and light_level >= 2:
+    global bot_cctv_done, bot_gid, crouching, pz, yaw, bot_brk
+    # danny: the photo first (it appears on the back-room shelf when the power fails)
+    if variant == "danny" and task_photo_obj >= 0 and held != "photo" and obj_hide[task_photo_obj] == 0:
+        if bot_danger() == 1:
+            return bot_evade()          # not without the photo
+        if flashlight_on == 0 and light_level >= 2 and task_flash_batt > 5:
+            bot_press("f")
+            return 1
+        if held != "":
+            bot_press("q")
+            return 1
+        bot_obj_goal("photo", task_photo_obj, "e")
+        return 1
+    # 1. power: breaker (the dawn strategy only bothers the first time, then stays hidden)
+    if power_on == 0 and light_level >= 2 and task_done("breaker") == 0 and npc_ray_dist > 15 and npc_ray_mode == "stalk":
+        bot_brk = 1                     # (dawn) commit to the first breaker run while he's far off
+    if power_on == 1 or npc_ray_dist < 6:
+        bot_brk = 0
+    if power_on == 0 and light_level >= 2 and (variant == "danny" or variant == "caught" or bot_brk == 1):
         if flashlight_on == 0 and task_flash_batt > 5:
             bot_press("f")
             return 1
         if variant == "dawn" or variant == "arrested":
-            if bot_ray_near(7) == 1:
+            if bot_danger() == 1:
                 return bot_evade()
         bot_obj_goal("breaker", task_o_breaker, "e")
         return 1
-    if power_on == 1 and flashlight_on == 1:
-        bot_press("f")
+    if flashlight_on == 1 and (power_on == 1 or variant == "dawn" or variant == "arrested"):
+        bot_press("f")                  # light off: it makes you visible from far away
         return 1
     # 2. look at the cameras once
     if bot_cctv_done < 3 and power_on == 1:
@@ -630,23 +749,26 @@ def bot_act3():
         if held != "":
             bot_press("q")
             return 1
-        if npc_ray_obj >= 0:
+        if npc_ray_obj >= 0 and npc_ray_mode != "off":
             bot_gid = "to_ray"
             bot_walk(npc_ray_x, npc_ray_y, WALK)
         else:
             bot_idle_spot()
         return 1
-    if task_photo_obj >= 0 and held != "photo" and obj_hide[task_photo_obj] == 0:
+    if task_photo_obj >= 0 and held != "photo" and obj_hide[task_photo_obj] == 0 and variant == "danny":
         if variant == "dawn" or variant == "arrested":
-            if bot_ray_near(7) == 1:
+            if bot_danger() == 1:
                 return bot_evade()
         if held != "":
             bot_press("q")
             return 1
         bot_obj_goal("photo", task_photo_obj, "e")
         return 1
+    if held == "photo" and variant != "danny":
+        bot_press("q")                  # (after a retry) don't carry it: this run wants dawn
+        return 1
     if variant == "danny":
-        if npc_ray_obj >= 0:
+        if npc_ray_obj >= 0 and npc_ray_mode != "off":
             bot_gid = "show_photo"
             if npc_ray_dist > 1.7:
                 bot_walk(npc_ray_x, npc_ray_y, WALK)
@@ -740,7 +862,7 @@ def bot_after():
 
 def bot_timeline():
     """Print new story log lines, objective/act/task changes, status lines."""
-    global bot_log_n, bot_obj, bot_act, bot_flags, bot_status_c, bot_notes
+    global bot_log_n, bot_obj, bot_act, bot_flags, bot_status_c, bot_notes, bot_ray_st
     while bot_log_n < len(story_log):
         print(story_log[bot_log_n])
         bot_log_n += 1
@@ -749,13 +871,17 @@ def bot_timeline():
         print(f"[{story_clock_text()}] OBJECTIVE: {objective}")
     if act != bot_act:
         bot_act = act
-        print(f"[{story_clock_text()}] ===== ACT {act} =====")
+        print(f"[{story_clock_text()}] ===== ACT {act} =====  (real time {round(timer() / 60, 1)} min)")
     f = ""
     for k in range(len(TASK_NAMES)):
         f = f + str(task_done(TASK_NAMES[k]))
     if f != bot_flags:
         bot_flags = f
         print(f"[{story_clock_text()}] task_done flags {f}  (clock_in coffee restock mop checkout trash lock_up breaker)")
+    if act == 3 and npc_ray_state != bot_ray_st:
+        bot_ray_st = npc_ray_state
+        print(f"[{story_clock_text()}] RAY {npc_ray_mode}/{npc_ray_state} at ({round(npc_ray_x, 1)}, {round(npc_ray_y, 1)}) "
+              f"{round(npc_ray_dist, 1)} m from Sam at ({round(px, 1)}, {round(py, 1)}) light {light_level} flash {flashlight_on} crouch {crouching}")
     if ui_note_on != bot_notes:
         bot_notes = ui_note_on
         if ui_note_on == 1:
@@ -767,19 +893,13 @@ def bot_timeline():
               f"hurt {customers_hurt} killed {customers_killed} gil {npc_gil_result} ray {npc_ray_mode}/{npc_ray_state} "
               f"d {round(npc_ray_dist, 1)} batt {round(task_flash_batt)} npcs {npc_count} q {npc_queue_len}")
         print(f"      {npc_debug}")
-        dbg = ""
-        for n in range(NPC_MAX):
-            if npc_obj[n] >= 0:
-                o = npc_obj[n]
-                dbg = dbg + f" {n}: blk {round(npc_blk[n], 2)} w {walkable_ex(obj_x[o], obj_y[o], NPC_RADIUS, o)} t ({round(npc_tx[n], 1)},{round(npc_ty[n], 1)}) tc {npc_tc[n]} fs {npc_fs[n]} fcell {npc_fcell[npc_fs[n]]} fd {npc_fd[npc_fs[n] * NCELL + npc_cell(obj_x[o], obj_y[o])]} best {npc_best(npc_fs[n] * NCELL, npc_cell(obj_x[o], obj_y[o]))} st {npc_st[n]}"
-        print("      " + dbg)
 
 
 with sprite("Game", costumes=[("canvas", "../assets/canvas.svg", 800, 600)], visible=False):
     @when_flag_clicked
     def main():
         global dt, fps, game_state, ui_new_game_requested, ui_retry_requested, variant
-        global bot_hide_save, bot_grid, bot_fd, bot_q, bot_door_save, bot_stucks, bot_fd_target, bot_dbg_t, bot_key_cd, bot_pressed, bot_gid, bot_goal_t, bot_sx, bot_sy, bot_stand_ok, bot_stuck_t
+        global bot_brk, bot_moved_t, bot_rme, bot_rme_t, bot_ray_st, bot_danger_t, bot_bad_x, bot_bad_y, bot_hide_save, bot_grid, bot_fd, bot_q, bot_door_save, bot_stucks, bot_fd_target, bot_dbg_t, bot_key_cd, bot_pressed, bot_gid, bot_goal_t, bot_sx, bot_sy, bot_stand_ok, bot_stuck_t
         global bot_door_t, bot_idle_t, bot_idle_max, bot_doing, bot_punched, bot_hide, bot_hide_t
         global bot_cctv_done, bot_log_n, bot_obj, bot_act, bot_flags, bot_status_c, bot_notes
         ask_and_wait("variant? (danny / dawn / caught / arrested)")
@@ -811,6 +931,14 @@ with sprite("Game", costumes=[("canvas", "../assets/canvas.svg", 800, 600)], vis
         bot_status_c = 180
         bot_notes = 0
         bot_stucks = 0
+        bot_rme = 999
+        bot_brk = 0
+        bot_moved_t = 0
+        bot_rme_t = 0
+        bot_ray_st = ""
+        bot_danger_t = 0
+        bot_bad_x = -99
+        bot_bad_y = -99
         bot_fd_target = -1
         bot_grid = [0] * NCELL
         bot_fd = [-1] * NCELL
@@ -835,15 +963,6 @@ with sprite("Game", costumes=[("canvas", "../assets/canvas.svg", 800, 600)], vis
                 ui_new_game_requested = 1        # "New Game" on the title menu
             if frames == 17:
                 bot_make_grid()
-                for gy in range(12, 22):
-                    row = ""
-                    for gx in range(28, 47):
-                        row = row + str(bot_grid[gy * MAP_W + gx])
-                    print(f"grid {gy}: {row}")
-                for i in range(len(obj_k)):
-                    if obj_k[i] >= 0 and MODEL_SOLID[obj_k[i]] > 0 and obj_hide[i] == 0:
-                        if obj_y[i] > 18.6 and obj_y[i] < 25.2:
-                            print(f"solid {i} kind {obj_k[i]} r {MODEL_SOLID[obj_k[i]]} ({round(obj_x[i], 2)}, {round(obj_y[i], 2)}) cell ({math.floor(obj_x[i] / CELL)}, {math.floor(obj_y[i] / CELL)})")
                 print("title menu: New Game")
             core_flow()
             ui_update()
@@ -865,7 +984,7 @@ with sprite("Game", costumes=[("canvas", "../assets/canvas.svg", 800, 600)], vis
                 print(f"ENDING {ending_id}: {END_TITLE[ending_id - 1]}  (variant {variant}, frame {frames}, "
                       f"clock {story_clock_text()}, hurt {customers_hurt}, killed {customers_killed}, "
                       f"checkouts {task_checkouts}, walkouts {npc_walkouts}, gil {npc_gil_result}, "
-                      f"longest act-1 idle {round(bot_idle_max)} s, bot stuck {bot_stucks}x)")
+                      f"longest act-1 idle {round(bot_idle_max)} s, bot stuck {bot_stucks}x, real time {round(timer() / 60, 1)} min)")
             if end_frame > 0 and frames > end_frame + 60:
                 if ending_id == 3 and retried == 0:
                     retried = 1
