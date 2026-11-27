@@ -78,6 +78,10 @@ def npc_set_ray_mode(mode):
     story_log.append(f"   npc_set_ray_mode {mode}")
 
 
+def npc_closing():
+    story_log.append("   npc_closing")
+
+
 def npc_clear():
     global npc_caught, npc_ray_calmed
     npc_caught = 0

@@ -11,6 +11,7 @@
 
 from world import *
 from models import MODEL_TOP
+from models_env import K_KEY_HOOK
 
 LABEL_RANGE = 4.5
 LABEL_CONE = 0.94               # cos(~20 deg) from the view direction
@@ -24,7 +25,8 @@ KIND_LABEL = ["", "", "", "",
 
 
 def core_init():
-    global core_label, core_label_x, core_label_y, core_label_size, core_label_near, core_e_was, core_q_was
+    global core_label, core_label_x, core_label_y, core_label_size, core_label_near, core_e_was, core_q_was, core_act_was
+    core_act_was = -1
     core_label = ""
     core_label_x = 0
     core_label_y = 0
@@ -32,6 +34,15 @@ def core_init():
     core_label_near = 0
     core_e_was = 0
     core_q_was = 0
+    core_hook_pose_set()
+
+
+def core_hook_pose_set():
+    """Store keys hang on the hook until Sam locks you in (act 3): pose 1 = keys gone."""
+    pose = 1 if act >= 3 else 0
+    for i in range(len(obj_k)):
+        if obj_k[i] == K_KEY_HOOK:
+            obj_pose[i] = pose
 
 
 def core_new_game():
@@ -47,6 +58,7 @@ def core_new_game():
 
 def core_retry():
     story_retry()
+    core_hook_pose_set()
 
 
 def core_flow():
@@ -86,7 +98,10 @@ def line_of_sight(x, y, z):
 def core_update():
     """After tasks_update: choose the label to show and handle talking to Gil."""
     global core_label, core_label_x, core_label_y, core_label_size, core_label_near
-    global core_e_was, core_q_was, prompt
+    global core_e_was, core_q_was, prompt, core_act_was
+    if act != core_act_was:
+        core_act_was = act
+        core_hook_pose_set()
     core_label = ""
     fx = cosd(yaw)
     fy = sind(yaw)

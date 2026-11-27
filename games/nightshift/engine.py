@@ -33,6 +33,9 @@ FACE_ANG = [0, 180, 90, 270]    # local face (+x, -x, +y, -y) -> angle
 FL_R2 = 0.30                    # flashlight cone radius^2 (screen units, 1 = half width)
 FL_DIST = [1 / (1 + (i / 4 / 5.5) ** 2) for i in range(80)]
 TEX_D = 14.0                    # walls farther than this are drawn flat
+SUB_D = 3.6                     # floors nearer than this draw their 0.3 m quadrants (FQ)
+GL_TEX_D = 9.0                  # signs / handprints on glass nearer than this
+DEC_TEX_R = 0.2                 # decals at least this big use their decals.png texture
 
 
 def stroke(sx, y0, y1, color):
@@ -63,7 +66,10 @@ def fill_band(y0, y1, color):
 def engine_init():
     global eng_vm, eng_frames, pick_obj, pick_dist, pick_cell, pick_x, pick_y, eng_state, eng_flick_t
     global eng_cols, eng_col_w, eng_pen, eng_cap, eng_cap2, sp_x, sp_y, sp_d, vm_kind, vm_fwd, vm_left, vm_up, vm_yaw, vm_pitch
+    global eng_tv, eng_lb
     eng_frames = 0
+    eng_tv = 0
+    eng_lb = 0
     pick_obj = -1
     pick_dist = 0
     pick_cell = -1
@@ -101,6 +107,7 @@ def engine_init():
     dec_r = []
     dec_rgb = []
     dec_a = []
+    dec_k = []
     door_open = []
     for d in range(N_DOORS):
         door_open.append(DOOR_OPEN_DEFAULT[d])
@@ -108,6 +115,14 @@ def engine_init():
     ray_dy = [0] * MAX_COLS
     fl_col = [0] * MAX_COLS
     gl_d = [FAR] * MAX_COLS
+    gd_t = [-1] * MAX_COLS
+    gd_u = [0] * MAX_COLS
+    gd_l = [0] * MAX_COLS
+    gd_s = [1] * MAX_COLS
+    gd_y0 = [0] * MAX_COLS
+    gd_y1 = [0] * MAX_COLS
+    gf_lo = [999] * MAX_COLS
+    gf_hi = [-999] * MAX_COLS
     occ_n = [0] * MAX_COLS
     occ_d = [0] * (MAX_COLS * MAX_OCC)
     occ_b = [0] * (MAX_COLS * MAX_OCC)
@@ -163,7 +178,27 @@ def free_obj(i):
     obj_k[i] = -1
 
 
+def decal_kind(color):
+    """The decals.png texture closest to an 0xRRGGBB color (-1: none close, draw flat)."""
+    cr = (color // 65536) % 256
+    cg = (color // 256) % 256
+    cb = color % 256
+    best = -1
+    bd = DEC_MATCH
+    for k in range(N_DECALS):
+        if DEC_HAS[k] == 1:
+            d = (cr - DEC_AVG_R[k]) * (cr - DEC_AVG_R[k]) + (cg - DEC_AVG_G[k]) * (cg - DEC_AVG_G[k]) + \
+                (cb - DEC_AVG_B[k]) * (cb - DEC_AVG_B[k])
+            if d < bd:
+                bd = d
+                best = k
+    return best
+
+
 def add_decal(x, y, r, color, alpha):
+    """Floor decal of radius r (m). Colors close to a decals.png texture (soda, blood,
+    mud, oil, footprints) draw that texture; others draw a flat ellipse."""
+    kind = decal_kind(color)
     for i in range(len(dec_x)):
         if dec_a[i] <= 0:
             dec_x[i] = x
@@ -171,12 +206,14 @@ def add_decal(x, y, r, color, alpha):
             dec_r[i] = r
             dec_rgb[i] = color
             dec_a[i] = alpha
+            dec_k[i] = kind
             return i
     dec_x.append(x)
     dec_y.append(y)
     dec_r.append(r)
     dec_rgb.append(color)
     dec_a.append(alpha)
+    dec_k.append(kind)
     return len(dec_x) - 1
 
 
@@ -379,7 +416,7 @@ def tex_slice(sx, y0, y1, scale, base, u, tb):
     if t < 0:
         t = 0
     band = min(3, t // TEX)
-    ofs = TILE_BANDS[base * 4 + band] * TEXELS + u
+    ofs = BANDS[base * 4 + band] * TEXELS + u
     nb = (band + 1) * TEX
     color = TEX_C[tb + TEXQ[ofs + (TEX - 1 - t % TEX) * TEX]]
     ya = y0
@@ -390,7 +427,7 @@ def tex_slice(sx, y0, y1, scale, base, u, tb):
         if t >= nb and band < 3:
             band += 1
             nb += TEX
-            ofs = TILE_BANDS[base * 4 + band] * TEXELS + u
+            ofs = BANDS[base * 4 + band] * TEXELS + u
         nxt = TEX_C[tb + TEXQ[ofs + (TEX - 1 - t % TEX) * TEX]]
         if nxt != color:
             stroke(sx, ya, y, color)
@@ -424,6 +461,7 @@ def cast_column(col):
     fsx = fl_col[col]
     flash = flashlight_on
     lb = eng_lb
+    tv = eng_tv
     gx = cam_x / CELL
     gy = cam_y / CELL
     mx = math.floor(gx)
@@ -448,6 +486,9 @@ def cast_column(col):
     cur_hi = HI[cell]
     cur_sky = SKY[cell]
     cur_t = TYPE[cell]
+    cmx = mx
+    cmy = my
+    pdn = 0
     ybot = -180
     ytop = 180
     run_c = -1          # bottom run (floor side)
@@ -463,6 +504,9 @@ def cast_column(col):
     gl_s = 1
     goff = 0
     gl_d[col] = FAR
+    gd_t[col] = -1
+    gf_lo[col] = 999
+    gf_hi[col] = -999
     exited = 0
     for k in range(MAX_STEPS):
         if sdx < sdy:
@@ -484,16 +528,73 @@ def cast_column(col):
             L = GLASSL[goff + LF[lb + cur_cell]]
             if flash == 1:
                 L = BOOST[L * NF + flash_level(fsx, (yf + ybot) / 2, dn)]
-            if dn < CHECK_D:
-                c = FLOOR_C[L * N_FM + FM[cur_cell]]
+            fb = L * N_FM
+            if dn < SUB_D and cur_lo < 0.5:
+                # near floor: the cell's four 0.3 m quadrants, split where the ray
+                # crosses the cell's middle lines
+                qb = cur_cell * 4
+                xm = (cmx + 0.5) * CELL
+                ym = (cmy + 0.5) * CELL
+                q = (1 if cam_x + rdx * pdn > xm else 0) + (2 if cam_y + rdy * pdn > ym else 0)
+                ea = dn
+                fa = 0
+                eb = dn
+                fb2 = 0
+                e = (xm - cam_x) / rdx
+                if e > pdn and e < dn:
+                    ea = e
+                    fa = 1
+                e = (ym - cam_y) / rdy
+                if e > pdn and e < dn:
+                    if e < ea:
+                        eb = ea
+                        fb2 = fa
+                        ea = e
+                        fa = 2
+                    else:
+                        eb = e
+                        fb2 = 2
+                ys = yf if fa == 0 else horizon + (cur_lo - cam_z) * PROJ / ea
+                if ys > ybot:
+                    c = FLOOR_C[fb + FQ[qb + q]]
+                    if c != run_c:
+                        if run_c != -1 and ybot > run_y:
+                            stroke(sx, run_y, ybot, run_c)
+                        run_c = c
+                        run_y = ybot
+                    ybot = min(ys, ytop)
+                if fa > 0:
+                    q = q - fa if (q // fa) % 2 == 1 else q + fa
+                    ys = yf if fb2 == 0 else horizon + (cur_lo - cam_z) * PROJ / eb
+                    if ys > ybot:
+                        c = FLOOR_C[fb + FQ[qb + q]]
+                        if c != run_c:
+                            if run_c != -1 and ybot > run_y:
+                                stroke(sx, run_y, ybot, run_c)
+                            run_c = c
+                            run_y = ybot
+                        ybot = min(ys, ytop)
+                    if fb2 > 0:
+                        q = q - fb2 if (q // fb2) % 2 == 1 else q + fb2
+                        if yf > ybot:
+                            c = FLOOR_C[fb + FQ[qb + q]]
+                            if c != run_c:
+                                if run_c != -1 and ybot > run_y:
+                                    stroke(sx, run_y, ybot, run_c)
+                                run_c = c
+                                run_y = ybot
+                            ybot = min(yf, ytop)
             else:
-                c = FLOOR_C[L * N_FM + cur_t * 3]
-            if c != run_c:
-                if run_c != -1 and ybot > run_y:
-                    stroke(sx, run_y, ybot, run_c)
-                run_c = c
-                run_y = ybot
-            ybot = min(yf, ytop)
+                if dn < CHECK_D:
+                    c = FLOOR_C[fb + FMC[cur_cell]]
+                else:
+                    c = FLOOR_C[fb + FMT[cur_t]]
+                if c != run_c:
+                    if run_c != -1 and ybot > run_y:
+                        stroke(sx, run_y, ybot, run_c)
+                    run_c = c
+                    run_y = ybot
+                ybot = min(yf, ytop)
         # ceiling (bottom of the hanging part) of the cell we are leaving
         if cur_sky == 0:
             yc = horizon + (cur_hi - cam_z) * scale
@@ -529,42 +630,41 @@ def cast_column(col):
                     lo = hi
         # light of the faces we see: the cell in front of them (the one we leave)
         L = GLASSL[goff + LW[lb + cur_cell]]
-        if xside == 0:
-            L = DIM[L]
         if xside == 1:
             along = cam_y + dn * rdy
-            if step_x > 0:
-                u = math.floor((along - math.floor(along)) * TEX)
-            else:
-                u = TEX - 1 - math.floor((along - math.floor(along)) * TEX)
+            side = 0 if step_x < 0 else 1
         else:
+            L = DIM[L]
             along = cam_x + dn * rdx
-            if step_y > 0:
-                u = TEX - 1 - math.floor((along - math.floor(along)) * TEX)
-            else:
+            side = 2 if step_y < 0 else 3
+        # wall mapping of this face (world.py FACE_*): world-aligned 1 m tiles with a
+        # per-meter variant, or stretched over a run (decor, doors), or the logo sequence
+        fi = cell * 4 + side
+        g = FACE_G[fi]
+        tile = -1
+        u = 0
+        if g >= 0 and dn <= TEX_D:
+            us = FACE_US[fi]
+            if us == 0:
+                tile = TV4[tv + g * 4 + (math.floor(along) * 7 + (mx if xside == 1 else my) * 13) % 4]
                 u = math.floor((along - math.floor(along)) * TEX)
-        tile = TILE4[TILE_KEY[cell] * 4 + (math.floor(along) * 7 + (mx if xside == 1 else my) * 13) % 4]
-        if tile == -2:
-            tile = WFACE_TILE[((1 if t == TY_INT_WALL else 0) * N_TYPES + cur_t) * 4 +
-                              (math.floor(along) * 7 + (mx if xside == 1 else my) * 13) % 4]
-        if dn > TEX_D:
-            tile = -1
+            elif us > 0:
+                e = (along - FACE_U0[fi]) * us
+                tile = TV4[tv + g * 4]
+                u = math.floor((e - math.floor(e)) * TEX)
+            else:
+                e = (FACE_U0[fi] - along) * -us
+                tile = TV4[tv + g * 4] + max(0, min(4, math.floor(e)))
+                u = TEX - 1 - math.floor((e - math.floor(e)) * TEX)
+            if side == 0 or side == 3:
+                u = TEX - 1 - u
         # rising face: from our floor up to the next cell's low part
         if lo > cur_lo:
             yl = min(horizon + (lo - cam_z) * scale, ytop)
             if yl > ybot:
                 if flash == 1:
                     L = BOOST[L * NF + flash_level(fsx, (yl + ybot) / 2, dn)]
-                if door > 0:
-                    if run_c != -1 and ybot > run_y:
-                        stroke(sx, run_y, ybot, run_c)
-                    run_c = -1
-                    du = math.floor((along / CELL - DOOR_U0[cell]) * TEX / 2)
-                    if (xside == 1 and step_x < 0) or (xside == 0 and step_y > 0):
-                        du = TEX - 1 - du
-                    tex_slice(sx, ybot, yl, scale, DOOR_TILE[door], max(0, min(TEX - 1, du)), L * N_TPAL)
-                    run_y = yl
-                elif tile >= 0:
+                if tile >= 0:
                     if run_c != -1 and ybot > run_y:
                         stroke(sx, run_y, ybot, run_c)
                     run_c = -1
@@ -600,10 +700,6 @@ def cast_column(col):
                 if top_c != -1 and top_y > ytop:
                     stroke(sx, ytop, top_y, top_c)
                 top_c = -1
-                if t >= TY_DOOR_FRONT and t <= TY_DOOR_EXIT:
-                    tile = WFACE_TILE[((1 if t == TY_DOOR_IN else 0) * N_TYPES + cur_t) * 4]
-                    if dn > TEX_D:
-                        tile = -1
                 if tile >= 0:
                     tex_slice(sx, yh, ytop, scale, tile, u, L * N_TPAL)
                 else:
@@ -633,6 +729,25 @@ def cast_column(col):
                     fr = fr - math.floor(fr)
                 if fr < 0.035 or fr > 0.965:
                     gl_frame = 1
+                elif dn < GL_TEX_D:
+                    # signs / handprints on the glass: drawn after the objects (glass_pass)
+                    gt = GLASS_FT[fi]
+                    if gt >= 0:
+                        if tv > 0:
+                            gt = GL_A3[gt]
+                        if gt > 0:
+                            gd_t[col] = gt
+                            gu = math.floor(fr * TEX)
+                            if side == 0 or side == 3:
+                                gu = TEX - 1 - gu
+                            gd_u[col] = gu
+                            gd_l[col] = L * N_TPAL
+                            gd_s[col] = scale
+                            gd_y0[col] = ybot
+                            gd_y1[col] = ytop
+        pdn = dn
+        cmx = mx
+        cmy = my
         cur_cell = cell
         cur_lo = lo
         cur_hi = hi
@@ -723,6 +838,9 @@ def draw_decals():
                             L = LF[eng_lb + cell]
                             if flashlight_on == 1:
                                 L = BOOST[L * NF + flash_level((sp_x / 240) * (sp_x / 240), sp_y, sp_d)]
+                            if dec_k[i] >= 0 and dec_r[i] >= DEC_TEX_R:
+                                draw_decal_tex(i, xa, xb, L, cell)
+                                continue
                             rgbv = dec_rgb[i]
                             r = min(255, math.floor((rgbv // 65536) % 256 * LUM_R[L]))
                             g = min(255, math.floor((rgbv // 256) % 256 * LUM_G[L]))
@@ -740,6 +858,111 @@ def draw_decals():
                             pen_down()
                             go_to_xy(x1, sp_y)
                             pen_up()
+
+
+def draw_decal_tex(i, xa, xb, L, cell):
+    """Textured decal (DEC_TEX, 8x8): rows by depth, runs of equal texels as horizontal
+    strokes clipped to xa..xb, alpha-blended by hand over the floor color (opaque pen)."""
+    r = dec_r[i]
+    lat = sp_x * sp_d / PROJ
+    fc = FLOOR_C[L * N_FM + FMC[cell]]
+    fr = (fc // 65536) % 256
+    fg = (fc // 256) % 256
+    fb = fc % 256
+    a = min(100, dec_a[i]) / 100
+    lr = LUM_R[L] * a
+    lg = LUM_G[L] * a
+    lbb = LUM_B[L] * a
+    kb = dec_k[i] * DEC_N * DEC_N
+    rs = 2 * r / DEC_N
+    for j in range(DEC_N):
+        d0 = sp_d + r - j * rs
+        d1 = d0 - rs
+        if d1 > 0.3:
+            y0 = horizon - cam_z * PROJ / d0
+            y1 = horizon - cam_z * PROJ / d1
+            h = y0 - y1
+            if h < 0.6:
+                h = 0.6
+            ym = (y0 + y1) / 2
+            if ym > -181 and ym < 181:
+                dm = d1 + rs * 0.5
+                hw = r * PROJ / dm
+                x = PROJ * lat / dm - hw
+                tw = 2 * hw / DEC_N
+                pen_set_size(h)
+                run = -1
+                xs = x
+                for k in range(DEC_N + 1):
+                    c = -1
+                    if k < DEC_N:
+                        p = DEC_TEX[kb + j * DEC_N + k]
+                        if p >= 0:
+                            c = rgb_int(fr + (min(255, (p // 65536) % 256 * lr) - fr * a),
+                                        fg + (min(255, (p // 256) % 256 * lg) - fg * a),
+                                        fb + (min(255, p % 256 * lbb) - fb * a))
+                    if c != run:
+                        if run != -1:
+                            x0 = max(xs, xa)
+                            x1 = min(x, xb)
+                            if x1 > x0:
+                                pen_set_color(run)
+                                if x1 - x0 > h:
+                                    go_to_xy(x0 + h / 2, ym)
+                                    pen_down()
+                                    go_to_xy(x1 - h / 2, ym)
+                                else:
+                                    go_to_xy((x0 + x1) / 2, ym)
+                                    pen_down()
+                                pen_up()
+                        run = c
+                        xs = x
+                    x += tw
+
+
+def rgb_int(r, g, b):
+    return math.floor(r) * 65536 + math.floor(g) * 256 + math.floor(b)
+
+
+def glass_strip(sx, slot, u, tb, s, cb, ct):
+    """Opaque texels (GTQ) of a glass tile's 1-2 m band in one column, clipped to cb..ct."""
+    lod = 1
+    while s / TEX * lod < 1.6 and lod < 8:
+        lod *= 2
+    step = s / TEX * lod
+    base = slot * TEXELS + u
+    y = horizon + (2 - cam_z) * s
+    ys = y
+    run = -1
+    row = 0
+    while row < TEX and y > cb:
+        q = GTQ[base + row * TEX]
+        c = -1
+        if q >= 0:
+            c = TEX_C[tb + q]
+        if c != run:
+            if run != -1:
+                cstroke(sx, y, ys, run, cb, ct)
+            run = c
+            ys = y
+        y -= step
+        row += lod
+    if run != -1:
+        cstroke(sx, y, ys, run, cb, ct)
+
+
+def glass_pass():
+    """Signs and (act 3) handprints on windows / glass doors, over whatever is seen through
+    the glass; objects standing in front of the glass (gf_lo..gf_hi) stay on top."""
+    pen_set_size(eng_pen)
+    for col in range(eng_cols):
+        if gd_t[col] > 0:
+            sx = -240 + (col + 0.5) * eng_col_w
+            if gf_lo[col] < gf_hi[col]:
+                glass_strip(sx, gd_t[col], gd_u[col], gd_l[col], gd_s[col], gd_y0[col], min(gd_y1[col], gf_lo[col]))
+                glass_strip(sx, gd_t[col], gd_u[col], gd_l[col], gd_s[col], max(gd_y0[col], gf_hi[col]), gd_y1[col])
+            else:
+                glass_strip(sx, gd_t[col], gd_u[col], gd_l[col], gd_s[col], gd_y0[col], gd_y1[col])
 
 
 def sort_objects():
@@ -823,12 +1046,13 @@ def draw_object(i, dd, hz, clip):
     lbot = DIM[ld]
     cb = -180
     ct = 180
+    big = 1 if (r > 1.2 and clip == 1) else 0
     pen_set_size(eng_pen)
     for col in range(c0, c1 + 1):
         dx0 = ray_dx[col] * hc + ray_dy[col] * hs
         dy0 = -ray_dx[col] * hs + ray_dy[col] * hc
         if clip == 1:
-            occ_clip(col, dd)
+            occ_clip(col, near_d if big == 1 else dd)
             cb = eng_cb
             ct = eng_ct
         if ct > cb:
@@ -939,10 +1163,15 @@ def draw_object(i, dd, hz, clip):
                         fa = math.floor(((obj_yaw[i] + FACE_ANG[face] + MP_YAW[b] + 45) % 360) / 90)
                         hit_l.insert(j, GLASSL[(NLP if tn > gl_d[col] else 0) + (L if fa % 2 == 0 else ld)])
                         hit_u.insert(j, u)
+            gfd = gl_d[col] if (clip == 1 and gd_t[col] > 0) else 0
             for j in range(len(hits)):
                 b = hit_b[j]
                 tn = hits[j]
                 scale = PROJ / tn
+                if big == 1:
+                    occ_clip(col, tn)
+                    cb = eng_cb
+                    ct = eng_ct
                 z0 = base_z + MP_Z0[b]
                 z1 = base_z + MP_Z1[b]
                 y0 = hz + z0 * scale
@@ -953,6 +1182,11 @@ def draw_object(i, dd, hz, clip):
                 lb = lj * N_MPAL
                 sc = part_color(i, MP_SIDE[b])
                 u = hit_u[j]
+                if tn < gfd:
+                    if y0 < gf_lo[col]:
+                        gf_lo[col] = max(cb, y0 - 2)
+                    if y1 > gf_hi[col]:
+                        gf_hi[col] = min(ct, y1 + 2)
                 if y1 > cb and y0 < ct:
                     if u >= 0 and y1 - y0 > 12:
                         tb = MP_TEX[b] * 256 + u
@@ -1053,7 +1287,7 @@ def update_light_state():
 
 
 def render_world():
-    global eng_frames, dir_x, dir_y, plane_x, plane_y, eng_cols, eng_col_w, eng_pen, eng_cap, eng_cap2
+    global eng_frames, dir_x, dir_y, plane_x, plane_y, eng_cols, eng_col_w, eng_pen, eng_cap, eng_cap2, eng_tv
     q = max(0, min(2, set_quality))
     eng_cols = QUALITY_COLS[q]
     eng_col_w = 480 / eng_cols
@@ -1061,6 +1295,7 @@ def render_world():
     eng_cap = eng_col_w * 0.5
     eng_cap2 = eng_cap * 2
     update_light_state()
+    eng_tv = N_TV * 4 if act >= 3 else 0
     dir_x = cosd(cam_yaw)
     dir_y = sind(cam_yaw)
     plane_x = -dir_y * FOV_PLANE
@@ -1081,6 +1316,7 @@ def render_world():
         cast_column(col)
     draw_decals()
     draw_objects()
+    glass_pass()
     draw_rain()
     draw_viewmodel()
     eng_frames += 1

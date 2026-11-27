@@ -63,6 +63,8 @@ F = {
     "8": ["###", "#.#", "###", "#.#", "###"], "9": ["###", "#.#", "###", "..#", "##."],
     ".": ["...", "...", "...", "...", ".#."], "$": [".##", "##.", ".#.", ".##", "##."],
     " ": ["...", "...", "...", "...", "..."],
+    "/": ["..#", "..#", ".#.", "#..", "#.."], "-": ["...", "...", "###", "...", "..."],
+    "Q": ["###", "#.#", "#.#", "###", "..#"], "Z": ["###", "..#", ".#.", "#..", "###"],
 }
 
 
@@ -398,6 +400,223 @@ t.rect(0, 3, 15, 12, (60, 16, 16)); t.text("EXIT", 0, 5, "neon", 1)
 t = tile("SALE", "red", "red")             # end-cap header: 2 FOR $3
 t.rect(0, 0, 15, 1, "dred"); t.rect(0, 14, 15, 15, "dred")
 t.text("SALE", 0, 2, "white", 1); t.text("2$3", 2, 9, "yellow", 1)
+
+
+# ---------------------------------------------------------------- story props + room fill (content pass 2)
+# Appended only (tile ids above are stable). Scale notes per tile.
+P.update({
+    "note_y": (226, 204, 92), "note_yd": (186, 162, 64), "ink_b": (40, 52, 110), "paper": (214, 210, 196),
+    "paper_d": (176, 172, 158), "news": (196, 186, 156), "news_d": (150, 140, 112), "rx_or": (204, 112, 36),
+    "rx_ord": (150, 74, 24), "plaid_r": (120, 40, 36), "plaid_d": (66, 28, 26), "plaid_g": (58, 70, 48),
+    "brass": (176, 146, 72), "brass_d": (120, 96, 44), "copred": (40, 60, 150), "neon_b": (90, 150, 255),
+})
+
+t = tile("RADIO", (58, 50, 42), (58, 50, 42))     # counter radio front, ~32 x 16 cm (u: 2 cm, v: 1 cm)
+t.frame(0, 0, 15, 15, (36, 30, 26))
+for y in range(3, 13, 2):
+    t.rect(1, y, 7, y, (30, 26, 22))            # speaker grille slots
+t.rect(9, 2, 14, 7, (40, 34, 26)); t.rect(10, 3, 13, 6, "amber"); t.rect(11, 3, 11, 6, "dred")   # dial window + needle
+t.rect(9, 9, 10, 10, "lgray"); t.rect(12, 9, 13, 10, "lgray")      # preset buttons
+t.rect(9, 12, 10, 14, "chrome"); t.rect(12, 12, 14, 14, "chrome")   # knobs
+t.noise([(70, 62, 52)], 41, 6)
+
+t = tile("STICKY", "note_y", "note_y")         # Marla's sticky note, 7.6 cm square, ballpoint
+t.rect(0, 0, 15, 2, "note_yd")
+t.text("SAM", 1, 3, "ink_b", 1)
+for y, x1 in ((10, 13), (12, 11), (14, 12)):
+    t.rect(1, y, x1, y, "ink_b")
+t.put(12, 4, "ink_b"); t.put(13, 5, "ink_b")
+t.put(15, 15, "note_yd"); t.put(14, 15, "note_yd")
+
+t = tile("NOTE_LINED", "paper", "paper")       # Kev's note: lined paper, handwriting, tape at the top
+t.rect(5, 0, 10, 1, (200, 196, 160))
+for y in range(3, 16, 2):
+    t.rect(0, y, 15, y, (176, 186, 200))
+t.rect(2, 2, 2, 15, (196, 120, 120))           # margin
+for y, x0, x1 in ((4, 3, 12), (6, 3, 14), (8, 3, 9), (10, 3, 13), (12, 3, 11), (14, 8, 12)):
+    t.rect(x0, y, x1, y, "ink_b")
+    t.put(x0 + 3, y - 1, "ink_b")
+
+t = tile("CLIPPING", "news", "news")           # yellowed newspaper clipping, ~20 x 26 cm
+t.rect(0, 0, 15, 2, "news")
+t.rect(1, 0, 14, 1, (60, 56, 50))              # masthead
+t.rect(1, 3, 14, 4, (30, 28, 26)); t.rect(1, 5, 10, 5, (30, 28, 26))   # headline
+t.rect(1, 7, 7, 12, (90, 84, 72)); t.rect(3, 8, 5, 10, (150, 140, 116)); t.rect(2, 11, 6, 12, (70, 64, 56))   # photo
+for y in range(7, 16):
+    if y % 2 == 1:
+        t.rect(9, y, 14, y, "news_d")
+for y in (14, 15):
+    t.rect(1, y, 7, y, "news_d")
+t.put(0, 0, None); t.put(15, 15, None); t.put(15, 0, (200, 196, 160)); t.put(0, 15, (200, 196, 160))
+t.noise([(170, 158, 120)], 47, 8)
+
+t = tile("PILL", "rx_or", "rx_or")             # amber pill bottle label (all round), 4 x 7 cm
+t.rect(0, 0, 15, 2, "rx_ord")
+t.rect(0, 4, 15, 12, "white"); t.rect(1, 5, 9, 5, "ink"); t.rect(1, 7, 13, 7, "gray")
+t.rect(1, 9, 11, 9, "gray"); t.rect(1, 11, 6, 11, "red")
+t.rect(0, 14, 15, 15, "rx_ord")
+t.noise([(120, 100, 60)], 53, 10)              # rain stains
+
+t = tile("RX_BAG", "paper", "paper")           # crumpled pharmacy bag, ~20 cm
+t.rect(0, 0, 15, 1, "paper_d")
+t.text("RX", 4, 4, "green", 1)
+t.rect(3, 11, 12, 11, "paper_d"); t.rect(2, 13, 9, 13, "paper_d")
+t.rect(11, 2, 14, 7, "white"); t.rect(12, 3, 13, 3, "gray"); t.rect(12, 5, 13, 5, "gray")   # stapled receipt
+t.put(1, 6, "paper_d"); t.put(6, 9, "paper_d"); t.put(13, 12, "paper_d")
+t.noise([(150, 140, 120)], 59, 5)
+
+t = tile("SODA_CUP", "white", "white")         # 32 oz fountain cup (all round)
+t.rect(0, 3, 15, 4, "red"); t.rect(0, 5, 15, 5, "dred")
+for x in range(0, 16, 4):
+    t.rect(x, 6, x + 1, 7, "red")
+t.rect(3, 9, 12, 11, "red"); t.text("XL", 5, 10, "white", 1)
+t.rect(0, 15, 15, 15, "lgray")
+
+t = tile("MAT", (34, 34, 36), (34, 34, 36))    # entrance mat seen at a grazing angle: ribs + border
+t.frame(0, 0, 15, 15, (22, 22, 24))
+for y in range(2, 14, 2):
+    t.rect(2, y, 13, y, (52, 52, 56))
+t.noise([(60, 54, 44)], 61, 10)                # tracked-in grit
+
+t = tile("CANDY", (60, 60, 70), (60, 60, 70))  # floor impulse rack: candy bars, 3 shelves
+for r in range(3):
+    y = r * 5
+    for k in range(4):
+        c = ["red", "brown", "yellow", "blue", "orange", "purple", "green", "red"][(r * 3 + k) % 8]
+        t.rect(k * 4, y + 1, k * 4 + 2, y + 3, c)
+        t.put(k * 4 + 1, y + 2, "white")
+    t.rect(0, y + 4, 15, y + 4, "chrome")
+t.rect(0, 15, 15, 15, "dark")
+
+t = tile("JERKY", (150, 30, 28), (150, 30, 28))   # jerky clip strip / meat-stick tub display
+t.rect(0, 0, 15, 2, "dred"); t.text("BEEF", 0, 0, "yellow", 1)
+for r in range(3):
+    for k in range(3):
+        t.rect(k * 5 + 1, 4 + r * 4, k * 5 + 4, 6 + r * 4, ["brown", (120, 72, 40), "card_d"][(r + k) % 3])
+        t.put(k * 5 + 2, 5 + r * 4, "white")
+
+t = tile("TOWEL", "steel", "steel")            # paper towel dispenser front
+t.frame(0, 0, 15, 15, (96, 100, 106))
+t.rect(5, 3, 10, 7, "white"); t.frame(5, 3, 10, 7, "gray")   # window, towels inside
+t.rect(3, 11, 12, 12, "dark"); t.rect(6, 13, 9, 15, "white")  # slot + a towel hanging out
+t.rect(13, 4, 14, 8, "dark")                    # key lock
+
+t = tile("BEDROLL", "plaid_r", "plaid_r")      # wool plaid blanket / sleeping bag
+for k in range(0, 16, 5):
+    t.rect(k, 0, k + 1, 15, "plaid_d"); t.rect(0, k, 15, k + 1, "plaid_d")
+for k in range(3, 16, 5):
+    t.rect(k, 0, k, 15, "plaid_g"); t.rect(0, k, 15, k, "plaid_g")
+t.noise([(90, 36, 32), (48, 44, 40)], 67, 14)
+
+t = tile("NEWS_BOX", (40, 70, 130), (40, 70, 130))   # coin-op newspaper box, window with today's paper
+t.rect(0, 0, 15, 2, (28, 50, 96)); t.text("NEWS", 0, 0, "white", 1)
+t.rect(1, 4, 14, 12, "chrome"); t.rect(2, 5, 13, 11, "news")
+t.rect(3, 5, 12, 5, (40, 36, 32)); t.rect(3, 7, 12, 7, (30, 28, 26)); t.rect(3, 9, 7, 11, (110, 104, 90))
+t.rect(9, 9, 12, 9, "news_d"); t.rect(9, 11, 12, 11, "news_d")
+t.rect(10, 13, 13, 14, "steel"); t.put(11, 14, "ink")   # coin slot
+
+t = tile("STAFF_PHOTO", "sepia_l", "wood_d")   # framed staff photo: station front, three people in red
+t.rect(1, 1, 14, 14, (110, 130, 150))           # sky
+t.rect(1, 2, 14, 4, "red"); t.rect(1, 5, 14, 6, "cream")   # canopy + fascia
+t.rect(1, 11, 14, 14, (90, 88, 84))             # pavement
+for k, x in enumerate((3, 7, 11)):
+    t.rect(x, 8, x + 1, 12, "red"); t.rect(x, 7, x + 1, 7, "pale")
+t.put(4, 6, "brow"); t.put(11, 6, (150, 148, 144))   # the tall one (Ray) gray, the young one dark
+t.rect(7, 13, 8, 13, (60, 50, 40))
+t.noise([(150, 128, 96)], 71, 8)               # faded
+
+t = tile("CERT", "brass", "wood_d")            # service plaque: 20 YRS on brass
+t.rect(1, 1, 14, 14, "brass")
+t.frame(2, 2, 13, 13, "brass_d")
+t.text("20", 4, 3, "ink", 1); t.text("YRS", 2, 9, "brass_d", 1)
+t.put(3, 3, "white")
+
+t = tile("KEY_BOARD", "wood", "wood")          # key hook board (keys are separate parts)
+t.rect(0, 0, 15, 0, "wood_d"); t.rect(0, 15, 15, 15, "wood_d")
+t.text("KEYS", 0, 1, "cream", 1)
+for x in (2, 7, 12):
+    t.rect(x, 8, x + 1, 9, "chrome")
+t.noise(["wood_d"], 73, 8)
+
+t = tile("FIRE_EXT", "red", "red")             # extinguisher body label (all round), 15 cm wide
+t.rect(0, 0, 15, 1, "dred")
+t.rect(2, 4, 13, 11, "white"); t.rect(3, 5, 12, 6, "red"); t.rect(3, 8, 10, 8, "ink"); t.rect(3, 10, 8, 10, "gray")
+t.rect(0, 14, 15, 15, "dred")
+
+t = tile("EMERG", "white", "white")            # emergency light battery box front
+t.frame(0, 0, 15, 15, "lgray")
+t.rect(2, 3, 13, 5, "red")
+t.rect(2, 8, 13, 9, "lgray")
+t.rect(3, 12, 4, 13, "neon"); t.rect(7, 12, 9, 13, "gray")    # charge LED + test button
+
+t = tile("COP_DOOR", "white", "white")         # trooper car door: star + STATE
+t.rect(0, 0, 15, 1, "navy")
+t.rect(6, 3, 9, 8, "gold"); t.rect(5, 5, 10, 6, "gold"); t.put(7, 4, "amber"); t.put(8, 7, "amber")
+t.text("STATE", -1, 10, "navy", 0)
+t.rect(0, 15, 15, 15, "navy")
+
+t = tile("POLE_SIGN", "red", "red")            # tall road sign box: LAST STOP 24/7 (lit)
+t.rect(0, 0, 15, 15, "red"); t.rect(0, 0, 15, 0, "dred"); t.rect(0, 15, 15, 15, "dred")
+t.rect(1, 1, 14, 6, "white")
+t.text("LAST", 0, 1, "dred", 1)
+t.text("STOP", 0, 8, "white", 1)
+t.rect(0, 14, 15, 14, "yellow")
+
+t = tile("POLE_PRICE", "ink", "ink")           # price panel under the pole sign
+t.rect(0, 0, 15, 0, "white")
+t.rect(0, 7, 15, 7, "white")
+t.text("349", 4, 1, "amber", 1); t.text("369", 4, 9, "amber", 1)
+t.rect(0, 1, 2, 5, "green"); t.rect(0, 9, 2, 13, "blue")
+
+for n in range(1, 5):                           # pump number plates (all sides), ~30 cm square
+    t = tile("PUMP_N%d" % n, "white", "white")
+    t.frame(0, 0, 15, 15, "red"); t.frame(1, 1, 14, 14, "dred")
+    g = F[str(n)]
+    for r in range(5):
+        for k in range(3):
+            if g[r][k] == "#":
+                t.rect(3 + k * 3, 3 + r * 2, 5 + k * 3, 4 + r * 2, "ink")
+
+t = tile("ROUTE9", "white", (24, 70, 40))      # state route shield on a green backing
+t.rect(2, 1, 13, 14, "white"); t.frame(2, 1, 13, 14, "ink")
+t.put(2, 1, (24, 70, 40)); t.put(13, 1, (24, 70, 40)); t.put(2, 14, (24, 70, 40)); t.put(13, 14, (24, 70, 40))
+t.text("RT", 4, 2, "ink", 1)
+g = F["9"]
+for r in range(5):
+    for k in range(3):
+        if g[r][k] == "#":
+            t.rect(5 + k * 2, 8 + r, 6 + k * 2, 8 + r, "ink")
+
+t = tile("SHRINK", (150, 112, 66), "card")     # shrink-wrapped cases on a pallet
+for x in (0, 8):
+    for y in (0, 8):
+        t.frame(x, y, x + 7, y + 7, "card_d")
+        t.rect(x + 2, y + 3, x + 5, y + 4, ["red", "blue", "white", "green"][(x + y) // 8 % 4])
+for k in range(0, 16, 3):
+    t.put(k, (k * 5) % 16, (214, 210, 200)); t.put((k * 7) % 16, k, (200, 196, 186))   # wrap glints
+
+t = tile("CANS", (150, 140, 120), (150, 140, 120))   # canned food / beans labels (shed shelf)
+for k in range(4):
+    t.rect(k * 4, 2, k * 4 + 2, 13, ["red", "green", "orange", "blue"][k])
+    t.rect(k * 4, 1, k * 4 + 2, 1, "chrome"); t.rect(k * 4, 14, k * 4 + 2, 14, "chrome")
+    t.rect(k * 4, 6, k * 4 + 2, 8, "cream")
+
+t = tile("CALENDAR_SM", "white", "white")      # small desk calendar / planner page
+t.rect(0, 0, 15, 3, "red"); t.text("OCT", 2, -1, "white", 1)
+for y in range(5, 15, 3):
+    for x in range(1, 15, 3):
+        t.rect(x, y, x + 1, y + 1, "lgray")
+t.frame(9, 11, 12, 14, "ink_b")                # a day circled
+
+t = tile("OLD_SCHED", (196, 184, 140), (196, 184, 140))   # yellowed old schedule, Friday circled over and over
+t.rect(0, 0, 15, 2, (150, 140, 104)); t.rect(1, 1, 12, 1, (60, 56, 48))
+for r in range(5):
+    y = 4 + r * 2
+    t.rect(1, y, 2, y, (60, 56, 48)); t.rect(5, y, 6, y, (90, 84, 70)); t.rect(10, y, 11, y, (60, 56, 48))
+t.rect(0, 3, 15, 3, (170, 160, 120))
+t.frame(8, 11, 14, 13, (150, 30, 28)); t.frame(9, 10, 13, 14, (150, 30, 28)); t.put(14, 10, (150, 30, 28))
+t.noise([(176, 160, 110), (150, 136, 96)], 79, 9)
+t.put(0, 15, None); t.put(15, 0, None)
 
 # ---------------------------------------------------------------- write
 N = len(TILES)

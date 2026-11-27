@@ -840,6 +840,13 @@ def t_counter(rng):
     cv.vline(0, 3, 27, (120, 96, 72))              # panel seam
     cv.rect(5, 13, 10, 17, (240, 240, 236))        # "we card" sticker
     cv.rect(6, 14, 9, 16, (200, 30, 30))
+    cv.rect(13, 14, 20, 17, (210, 206, 192))       # faded card-logo decal (content pass 2)
+    cv.rect(14, 15, 16, 16, (60, 80, 140))
+    cv.rect(17, 15, 19, 16, (200, 150, 40))
+    cv.hline(13, 21, 18, (120, 96, 72))
+    for x in range(1, 31, 4):                      # shoe scuffs + dried drips over the kick base
+        if (x * 7) % 3 == 0:
+            cv.vline(x, 22, 26, (140, 112, 84))
     cv.rect(0, 27, 32, 32, (30, 28, 28))           # rubber kick base
     cv.hline(0, 32, 27, (60, 56, 54))
     scuffs(cv, rng, 20, 27, 8)

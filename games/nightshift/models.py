@@ -14,8 +14,9 @@ from models_vm import *
 LOD_DIST = 4.0
 TEX_DIST = 6.0
 
-# kinds: 0-3 people, 4-20 props, 21.. env, padding (empty), 60.. viewmodels
-_MA_RAW = NPC_MODELS + PROP_MODELS + ENV_MODELS + [[]] * (VM_FIRST_KIND - 21 - len(ENV_MODELS)) + VM_MODELS
+# kinds: 0-3 people, 4-20 props, 21-59 env, padding (empty), 60-68 viewmodels, 69.. more env (ENV2)
+_MA_RAW = (NPC_MODELS + PROP_MODELS + ENV_MODELS + [[]] * (VM_FIRST_KIND - 21 - len(ENV_MODELS)) + VM_MODELS
+           + [[]] * (ENV2_FIRST_KIND - VM_FIRST_KIND - len(VM_MODELS)) + ENV2_MODELS)
 N_KINDS = len(_MA_RAW)
 # 9-tuples -> 12-tuples; LOD parts (flag 1) last within each model
 _MA_N = [[p + (0, 0, 0) if len(p) == 9 else p for p in m] for m in _MA_RAW]
@@ -39,9 +40,13 @@ _MA_SOLID = [0.25, 0.25, 0.0, 0.25,                                             
              0.25, 0.25, 0.25, 0.28,                                             # 21-24 customers
              0.0, 0.3, 0.3, 0.0, 0.0, 0.0, 0.3, 0.25, 0.3, 0.2,                  # 25-34
              0.45, 0.2, 0.3, 0.3, 0.3, 0.0, 0.3, 0.0, 0.3, 0.0, 0.0, 0.25, 0.0, 0.3]   # 35-48
-MODEL_SOLID = _MA_SOLID + [0.0] * (N_KINDS - len(_MA_SOLID))
+MODEL_SOLID = [_MA_SOLID[k] if k < len(_MA_SOLID) else ENV_SOLID_R[ENV_SOLID_K.index(k)] if k in ENV_SOLID_K else 0.0
+               for k in range(N_KINDS)]
 _MA_NEAR = [7, 13, 17, 18, 19, 28, 29, 30, 44]                                  # small things: 10 m
-MODEL_DRAW_DIST = [10.0 if k in _MA_NEAR else 25.0 if k == 25 else 40.0 for k in range(N_KINDS)]
+# indoor decor is only drawn nearby (the engine does not cull objects behind walls)
+_MA_ROOM = [26, 27, 31, 32, 33, 34, 39, 40, 41, 42, 43, 45, 46, 47]            # 12 m
+MODEL_DRAW_DIST = [10.0 if k in _MA_NEAR else 25.0 if k == 25 else 12.0 if k in _MA_ROOM else
+                   ENV_DRAW_D[ENV_DRAW_K.index(k)] if k in ENV_DRAW_K else 40.0 for k in range(N_KINDS)]
 
 # --- per part ----------------------------------------------------------------------------
 MP_CX = [round(p[0], 4) for p in _MA_P]

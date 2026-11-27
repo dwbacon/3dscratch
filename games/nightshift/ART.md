@@ -159,3 +159,10 @@ Back-room walls have 4 variants each (cinder A-D, office panel A-C + plaque, res
   F_ISLAND, F_GRAVEL, F_PLANK. Ceilings: C_DROP_PANEL, C_VENT, C_TROFFER, C_WATER_STAIN, C_DECK,
   C_CANOPY, C_TROFFER_OFF. `N_FLOOR_TILES = 22`.
 * Decals (1 m x 1 m, alpha): D_SODA, D_WATER, D_MOP, D_FOOTPRINTS, D_BLOOD, D_GLASS, D_MUD, D_OIL (`N_DECALS = 8`).
+
+## Content pass 2 (content + assets lead)
+
+* `T_COUNTER` (17): faded card-logo decal and scuffs over the kick base (same name/id).
+* New story props are 3D models with `model_tex.png` labels (sticky note, lined note, clipping,
+  old schedule, pill bottle + pharmacy bag, staff photo, 20 YRS plaque, pole sign, route shield,
+  pump numbers, ...): see CONTENT.md. No wall tiles were renumbered or appended.

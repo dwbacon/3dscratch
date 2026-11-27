@@ -9,6 +9,31 @@ Each cell type has
   roof  top of the hanging part, so headers seen from outside have a thickness
   sky   1 = open to the night sky above (no ceiling drawn)
 A full wall has lo >= hi.
+
+Map legend (LEGEND order; never reorder: story.py treats types 0..4 as outdoors):
+  = road   _ curb/sidewalk   , asphalt (alley/gravel south of row 46)   ; canopy pad   I pump island
+  W exterior wall   w interior wall   G window   D front glass doors   d interior door   E back exit
+  . store floor   : back room   o office   r restroom   S aisle shelf   C cooler   M coffee counter
+  K counter / office desk   R cigarette rack   B stock shelving   X box pallet   # void (unused)
+  appended in round 2 (all solid; heights in _TYPES):
+  H Ray's storm shed wall   h shed door (padlocked, solid)   F chain-link fence   T woods / treeline
+  P propane cage   A air/water machine   Y ATM   Z magazine rack   p restroom stall partition
+  L employee lockers   Q water heater   V chemical cage   O filing cabinets
+
+Round-2 constants (renderer + level):
+  SPOT_SHED_X/Y            standing spot at Ray's shed door (door face at y = 47 * CELL)
+  TY_SHED .. TY_FILING     type ids of the appended cell types
+  BANDS / A3_TILE          TILE_BANDS / ACT3_TILE extended with renderer-only tile ids >= N_WALL_TILES
+  FACE_G, FACE_U0, FACE_US per-face wall mapping, face = cell * 4 + side (0 east, 1 west, 2 south,
+                           3 north face): FACE_G = row of TV4 (4 per-meter variants, -1 = flat),
+                           FACE_US = 0 world-aligned 1 m tiles, > 0 tiles per meter from FACE_U0
+                           (decor runs, doors, shed door), < 0 the same but the tile id advances per
+                           repeat (the LAST STOP logo)
+  TV4                      tile rows; the second half is the act-3 copy (ACT3_TILE applied)
+  GLASS_FT                 per face: glass texture slot for windows / glass doors (GL_TILES)
+  FQ / FMC / FMT           floor materials per cell quadrant / per cell / per type (floors.png)
+  CM / CMF                 ceiling materials per cell / far (floors.png ceilings, troffer grid)
+  DEC_TEX / DEC_AVG_*      8x8 decal textures from decals.png and their average colors
 """
 
 import math
@@ -28,7 +53,7 @@ MAP = [
     ",,,,,,;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;,,,,,,",
     ",,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,",
     ",,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,",
-    "________________________________________________",
+    "________________________________________PP______",
     ",,WGGGGGGGGGGGGGGGGGGDDDDGGGGGGGGGGGWWWWWWWWWW,,",
     ",,W.................................RRRRRRRRRW,,",
     ",,WMM........................................W,,",
@@ -38,8 +63,8 @@ MAP = [
     ",,WMM...SSSSSSSSSSSSSSSSSSSS.....KKKKKKKKKKKKW,,",
     ",,W..........................................W,,",
     ",,W..........................................W,,",
-    ",,W.....SSSSSSSSSSSSSSSSSSSS.................W,,",
-    ",,W.....SSSSSSSSSSSSSSSSSSSS.................W,,",
+    ",,WZ....SSSSSSSSSSSSSSSSSSSS.................W,,",
+    ",,WZ....SSSSSSSSSSSSSSSSSSSS.................W,,",
     ",,W..........................................W,,",
     ",,W..........................................W,,",
     ",,W.....SSSSSSSSSSSSSSSSSSSS.................W,,",
@@ -55,21 +80,27 @@ MAP = [
     ",,W:::::::::::::::::::wrrrrrrw:::doooooooooooW,,",
     ",,W:BBBBBBBBB::XXX::::drrrrrrw:::doooooooooooW,,",
     ",,W:BBBBBBBBB::XXX::::drrrrrrw:::woooooooooooW,,",
-    ",,W::::::::::::XXX::::wrrrrrrw:::woooooooooooW,,",
-    ",,W:::::::::::::::::::wrrrrrrw:::woooooooooooW,,",
-    ",,W:::::::::::::::::::wrrrrrrw:::woooooooooooW,,",
+    ",,WL:::::::::::XXX::::wrrrprrw:::woooooooooooW,,",
+    ",,WL::::::::::::::::::wrrrprrw:::woooooooooooW,,",
+    ",,WL:::::::::VV::::::Qwrrrprrw:::woOOooooooooW,,",
     ",,WWWWWWWEEWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW,,",
     ",,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,",
     ",,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,",
     ",,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,",
-    "################################################",
+    ",,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,",
+    "T,,,,,,,,,,,,,HhhH,,,,,,,,,,,,,,,,,,,,,,,,,,,,,T",
+    "T,,,,,,,,,,,,,HHHH,,,,,,,,,,,,,,,,,,,,,,,,,,,,,T",
+    "TFFFFFFFFFFFFFHHHHFFFFFFFFFFFFFFFFFFFFFFFFFFFFFT",
+    "T,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,T",
+    "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
+    "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
 ]
 MAP_W = len(MAP[0])
 MAP_H = len(MAP)
 NC = MAP_W * MAP_H
 
 # cell types, in legend order
-LEGEND = "=_,;IWwGDdE.:orSCMKRBX#"
+LEGEND = "=_,;IWwGDdE.:orSCMKRBX#HhFTPAYZpLQVO"
 #            lo     hi    roof  sky  floor rgb          wall rgb            ceiling rgb
 _TYPES = [
     (0.0,  99.0, 99.0, 1, (30, 31, 34),   (0, 0, 0),       (0, 0, 0)),        # = road
@@ -95,6 +126,19 @@ _TYPES = [
     (2.0,  2.9,  3.8,  0, (128, 126, 122), (90, 96, 104),   (170, 170, 168)), # B stock shelving
     (1.1,  2.9,  3.8,  0, (128, 126, 122), (170, 130, 80),  (170, 170, 168)), # X box pallet
     (9.0,  0.0,  9.0,  1, (0, 0, 0),      (6, 7, 9),       (0, 0, 0)),        # # void (dark)
+    (2.4,  0.0,  2.4,  1, (40, 38, 36),   (92, 80, 64),    (0, 0, 0)),        # H shed wall (tar-paper roof)
+    (2.4,  0.0,  2.4,  1, (40, 38, 36),   (84, 72, 58),    (0, 0, 0)),        # h shed door (padlocked)
+    (1.8,  0.0,  1.8,  1, (70, 74, 72),   (44, 50, 46),    (0, 0, 0)),        # F chain-link fence
+    (9.0,  0.0,  9.0,  1, (8, 11, 9),     (12, 16, 13),    (0, 0, 0)),        # T woods / treeline
+    (1.4,  99.0, 99.0, 1, (120, 124, 130), (130, 130, 128), (0, 0, 0)),       # P propane cage
+    (1.4,  99.0, 99.0, 1, (150, 40, 36),  (160, 44, 40),   (0, 0, 0)),        # A air/water machine
+    (1.7,  3.3,  3.8,  0, (60, 64, 70),   (80, 90, 110),   (222, 224, 224)),  # Y ATM
+    (1.2,  3.3,  3.8,  0, (96, 84, 70),   (130, 110, 90),  (222, 224, 224)),  # Z magazine rack
+    (1.8,  2.7,  3.8,  0, (150, 146, 128), (170, 164, 140), (210, 214, 216)), # p stall partition
+    (1.9,  2.9,  3.8,  0, (100, 110, 120), (90, 104, 120), (170, 170, 168)),  # L lockers
+    (1.7,  2.9,  3.8,  0, (160, 160, 156), (176, 174, 168), (170, 170, 168)), # Q water heater
+    (2.0,  2.9,  3.8,  0, (90, 90, 80),   (110, 110, 96),  (170, 170, 168)),  # V chemical cage
+    (1.3,  2.9,  3.8,  0, (120, 124, 128), (130, 128, 120), (190, 190, 186)), # O filing cabinets
 ]
 N_TYPES = len(_TYPES)
 TY_ROAD = 0
@@ -107,6 +151,27 @@ TY_WINDOW = 7
 TY_DOOR_FRONT = 8
 TY_DOOR_IN = 9
 TY_DOOR_EXIT = 10
+TY_STORE = 11
+TY_BACK = 12
+TY_OFFICE = 13
+TY_RESTROOM = 14
+TY_SHELF = 15
+TY_COUNTER = 18
+TY_VOID = 22
+TY_SHED = 23
+TY_SHED_DOOR = 24
+TY_FENCE = 25
+TY_WOODS = 26
+TY_PROPANE = 27
+TY_AIR = 28
+TY_ATM = 29
+TY_MAGAZINES = 30
+TY_STALL = 31
+TY_LOCKERS = 32
+TY_WATER_HEATER = 33
+TY_CHEM_CAGE = 34
+TY_FILING = 35
+_NT0 = 23                       # types covered by art.py's per-type tables; later ones use SUGGEST_*
 
 TYPE = [LEGEND.index(MAP[y][x]) for y in range(MAP_H) for x in range(MAP_W)]
 LO = [_TYPES[t][0] for t in TYPE]
@@ -176,17 +241,18 @@ LUM_B = [min(1.3, _LIT[i][2]) if i < N_LIT else 1 for i in range(NLP)]
 #   groups: 0 store troffers, 1 canopy, 2 back room bulbs, 3 office + restroom ceiling,
 #           4 cooler glow, 5 alley sodium lamp, 6 office desk lamp, 7 emergency lights,
 #           8 night-sky glow through the front windows (always)
-_TROFFER_X = [5, 11, 17, 23, 29, 35, 41]
-_TROFFER_Y = [16, 20, 24, 28]
+# store troffers on the art grid (cx % 4 == 1, cy % 4 == 1), each 2 cells (1.2 m) along x
+_TROFFER_X = list(range(5, 42, 4))
+_TROFFER_Y = [17, 21, 25, 29]
 _CANOPY_X = [9, 15, 21, 27, 33, 39]
 _CANOPY_Y = [5, 8]
-_LIGHTS = ([(x + 1.0, y + 0.5, 3.25, 1.25, 1.3, 1.34, 4.0, 8.0, 0, 1.0) for y in _TROFFER_Y for x in _TROFFER_X] +
+_LIGHTS = ([(x + 1.0, y + 0.5, 3.25, 0.95, 0.99, 1.02, 4.0, 8.0, 0, 1.0) for y in _TROFFER_Y for x in _TROFFER_X] +
            [(x + 0.5, y + 0.5, 4.72, 2.6, 2.6, 2.6, 3.0, 8.5, 1, 3.0) for y in _CANOPY_Y for x in _CANOPY_X] +
            [(8.5, 35.5, 2.75, 2.6, 2.0, 1.3, 3.0, 7.0, 2, 1.0), (19.5, 33.5, 2.75, 2.6, 2.0, 1.3, 3.0, 7.0, 2, 1.0),
             (26.5, 39.5, 2.75, 2.0, 1.5, 1.0, 2.6, 6.0, 2, 1.0), (12.5, 40.0, 2.75, 1.6, 1.2, 0.8, 2.4, 5.0, 2, 1.0)] +
            [(38.5, 37.5, 2.85, 1.7, 1.8, 1.85, 3.2, 7.0, 3, 1.0), (25.5, 38.5, 2.65, 1.5, 1.6, 1.6, 2.6, 5.0, 3, 1.0)] +
            [(x + 0.5, 29.4, 1.2, 0.3, 0.45, 0.56, 1.2, 3.0, 4, 1.0) for x in range(4, 30, 3)] +
-           [(9.5, 43.05, 3.0, 1.8, 1.1, 0.44, 2.6, 8.0, 5, 1.0)] +
+           [(9.5, 43.05, 3.0, 1.8, 1.1, 0.44, 2.6, 8.0, 5, 1.0), (16.0, 46.4, 2.35, 1.7, 1.15, 0.55, 2.0, 5.5, 5, 1.0)] +
            [(41.5, 33.6, 1.45, 1.6, 1.25, 0.7, 1.3, 4.5, 6, 1.0)] +
            [(23.0, 14.2, 2.55, 2.4, 0.56, 0.28, 2.4, 7.0, 7, 1.0), (10.0, 41.6, 2.4, 2.4, 0.56, 0.28, 2.4, 7.0, 7, 1.0),
             (32.0, 30.4, 2.6, 2.0, 0.48, 0.24, 2.2, 6.0, 7, 1.0), (34.6, 36.5, 2.4, 1.8, 0.44, 0.22, 2.0, 6.0, 7, 1.0)] +
@@ -272,24 +338,72 @@ LC = [(_FIXTURES[FIXTURE[c]][4] if (FIXTURE[c] >= 0 and _FIXTURES[FIXTURE[c]][3]
 _FLOOR_RGB = [t[4] for t in _TYPES]
 _WALL_RGB = [t[5] for t in _TYPES]
 _CEIL_RGB = [t[6] for t in _TYPES]
-# floors: 3 variants per type (0 = far average, 1/2 = near checker or mottling)
-_FLOOR_VAR = [0.13 if LEGEND[t] in ".r" else 0.05 if LEGEND[t] in ":,;=o" else 0.0 for t in range(N_TYPES)]
-N_FM = N_TYPES * 3
-FM = [TYPE[c] * 3 + 1 + ((c % MAP_W + c // MAP_W) % 2 if LEGEND[TYPE[c]] in ".r" else
-                         (((c % MAP_W) * 7 + (c // MAP_W) * 13 + (c % MAP_W) * (c // MAP_W)) % 5 > 2))
-      for c in range(NC)]
-_FMAT_RGB = [list([_FLOOR_RGB[m // 3][ch] * (1 + (0 if m % 3 == 0 else _FLOOR_VAR[m // 3] if m % 3 == 1
-                                                 else -_FLOOR_VAR[m // 3])) for ch in range(3)])
-             for m in range(N_FM)]
-# ceilings: 2 panel variants per type + fixture lenses
-N_CM = N_TYPES * 2 + 2
-CM_LENS = N_TYPES * 2
-CM_BULB = N_TYPES * 2 + 1
+_NEW_ROOM = ",,,,,,..r:::o"             # room each appended type stands in (SUGGEST_CHARS order)
+_ROOMT = [t if t < _NT0 else LEGEND.index(_NEW_ROOM[t - _NT0]) for t in range(N_TYPES)]
+_INDOOR = [1 if 11 <= _ROOMT[t] <= 21 else 0 for t in range(N_TYPES)]
+
+# floors (assets/floors.png, 1 m tiles; art.py TYPE_FLOOR_TILE_ALT, hashed per meter). A cell
+# is 0.6 m: each cell keeps the average color of its four 0.3 m quadrants (9 samples each).
+# Near floors draw the quadrants, mid-range floors the cell average, far floors one color per
+# type so runs merge. Colors are quantized to 5 bits per channel into one palette (FLOOR_C).
+_FLOORS = sprite_sheet("assets/floors.png", TEX, TEX)
+_TFLOOR4 = [TYPE_FLOOR_TILE_ALT[t] if t < _NT0 else [SUGGEST_FLOOR_TILE[t - _NT0]] * 4 for t in range(N_TYPES)]
+_CELL_F4 = [[F_GRAVEL] * 4 if (TYPE[c] == TY_ASPHALT and c // MAP_W >= 46) else
+            [F_ASPHALT, F_ASPHALT_OIL, F_ASPHALT, F_ASPHALT] if (TYPE[c] == TY_ASPHALT and c // MAP_W >= 43) else
+            _TFLOOR4[TYPE[c]] for c in range(NC)]
+_FQRAW = [[(_FLOOR_RGB[TYPE[c]][ch] if (LO[c] >= 0.5 or _CELL_F4[c][0] < 0) else
+            sum([(_FLOORS[f * TEX * TEX + math.floor((wy % 1) * TEX) * TEX + math.floor((wx % 1) * TEX)] >> (16 - 8 * ch)) & 255
+                 for s9 in range(9)
+                 for wx in [(c % MAP_W + (q % 2) * 0.5 + (s9 % 3 + 0.5) / 6) * CELL]
+                 for wy in [(c // MAP_W + (q // 2) * 0.5 + (s9 // 3 + 0.5) / 6) * CELL]
+                 for f in [_CELL_F4[c][(math.floor(wx) * 7 + math.floor(wy) * 13) % 4]]]) / 9)
+           for ch in range(3)] for c in range(NC) for q in range(4)]
+_FQAMP = 1.8                    # floor detail contrast (quadrant colors vs the tile's base color)
+_FQRGB = [([max(0, min(255, v[ch] + (v[ch] - F_BASE_RGB[_CELL_F4[i // 4][0]][ch]) * (_FQAMP - 1))) for ch in range(3)]
+           if (LO[i // 4] < 0.5 and _CELL_F4[i // 4][0] >= 0) else v) for i, v in enumerate(_FQRAW)]
+_FQK = [min(31, int(v[0]) // 8) * 1024 + min(31, int(v[1]) // 8) * 32 + min(31, int(v[2]) // 8) for v in _FQRGB]
+_FCK = [min(31, int(sum([_FQRGB[c * 4 + q][0] for q in range(4)]) / 32)) * 1024 +
+        min(31, int(sum([_FQRGB[c * 4 + q][1] for q in range(4)]) / 32)) * 32 +
+        min(31, int(sum([_FQRGB[c * 4 + q][2] for q in range(4)]) / 32)) for c in range(NC)]
+_FTRGB = [(_FLOOR_RGB[t] if (_TYPES[t][0] >= 0.5 or _TFLOOR4[t][0] < 0) else F_BASE_RGB[_TFLOOR4[t][0]])
+          for t in range(N_TYPES)]
+_FTK = [min(31, v[0] // 8) * 1024 + min(31, v[1] // 8) * 32 + min(31, v[2] // 8) for v in _FTRGB]
+_FKS = "".join([chr(k + 256) for k in _FQK + _FCK + _FTK])
+_FUSED = [k for k in range(32768) if _FKS.find(chr(k + 256)) >= 0]
+_FUSTR = "".join([chr(k + 256) for k in _FUSED])
+N_FM = len(_FUSED)
+FQ = [_FUSTR.find(chr(k + 256)) for k in _FQK]           # FQ[cell * 4 + quadrant], quadrant = qx + 2 qy
+FMC = [_FUSTR.find(chr(k + 256)) for k in _FCK]          # per cell
+FMT = [_FUSTR.find(chr(k + 256)) for k in _FTK]          # per type (far)
+_FMAT_RGB = [((k >> 10) * 8 + 4, ((k >> 5) & 31) * 8 + 4, (k & 31) * 8 + 4) for k in _FUSED]
+
+# ceilings: the cell average of the room's ceiling tile (drop panels, vents, stains, deck,
+# canopy pans), a faint checker for the 60 cm panels, and fixture lenses (troffer grid)
+_TCEIL4 = [TYPE_CEIL_TILE_ALT[_ROOMT[t]] for t in range(N_TYPES)]
+_CTILE = [_TCEIL4[TYPE[c]][(math.floor((c % MAP_W + 0.5) * CELL) * 7 + math.floor((c // MAP_W + 0.5) * CELL) * 13) % 4]
+          for c in range(NC)]
+_CRGB = [[(_CEIL_RGB[TYPE[c]][ch] if _CTILE[c] < 0 else
+           sum([(_FLOORS[_CTILE[c] * TEX * TEX + math.floor((wy % 1) * TEX) * TEX + math.floor((wx % 1) * TEX)] >> (16 - 8 * ch)) & 255
+                for s9 in range(9)
+                for wx in [(c % MAP_W + (s9 % 3 + 0.5) / 3) * CELL]
+                for wy in [(c // MAP_W + (s9 // 3 + 0.5) / 3) * CELL]]) / 9) * (0.96 if (c % MAP_W + c // MAP_W) % 2 == 1 else 1.0)
+          for ch in range(3)] for c in range(NC)]
+_CK = [min(31, int(v[0]) // 8) * 1024 + min(31, int(v[1]) // 8) * 32 + min(31, int(v[2]) // 8) for v in _CRGB]
+_CTK = [(min(31, F_BASE_RGB[_TCEIL4[t][0]][0] // 8) * 1024 + min(31, F_BASE_RGB[_TCEIL4[t][0]][1] // 8) * 32 +
+         min(31, F_BASE_RGB[_TCEIL4[t][0]][2] // 8)) if _TCEIL4[t][0] >= 0 else
+        (min(31, _CEIL_RGB[t][0] // 8) * 1024 + min(31, _CEIL_RGB[t][1] // 8) * 32 + min(31, _CEIL_RGB[t][2] // 8))
+        for t in range(N_TYPES)]
+_CKS = "".join([chr(k + 256) for k in _CK + _CTK])
+_CUSED = [k for k in range(32768) if _CKS.find(chr(k + 256)) >= 0]
+_CUSTR = "".join([chr(k + 256) for k in _CUSED])
+CM_LENS = len(_CUSED)           # troffer lens (C_TROFFER_OFF grey when its group is off)
+CM_BULB = len(_CUSED) + 1       # bare warm bulb
+N_CM = len(_CUSED) + 2
 CM = [CM_LENS if (FIXTURE[c] >= 0 and _FIXTURES[FIXTURE[c]][4] != E_WARM) else CM_BULB if FIXTURE[c] >= 0 else
-      TYPE[c] * 2 + ((c % MAP_W + c // MAP_W) % 2) for c in range(NC)]
-CMF = [CM[c] if FIXTURE[c] >= 0 else TYPE[c] * 2 for c in range(NC)]
-_CMAT_RGB = ([list([_CEIL_RGB[m // 2][ch] * (0.97 if m % 2 == 1 else 1.0) for ch in range(3)]) for m in range(N_TYPES * 2)] +
-             [(150, 154, 160), (120, 110, 90)])
+      _CUSTR.find(chr(_CK[c] + 256)) for c in range(NC)]
+CMF = [CM[c] if FIXTURE[c] >= 0 else _CUSTR.find(chr(_CTK[TYPE[c]] + 256)) for c in range(NC)]
+_CMAT_RGB = ([((k >> 10) * 8 + 4, ((k >> 5) & 31) * 8 + 4, (k & 31) * 8 + 4) for k in _CUSED] +
+             [(112, 116, 122), (120, 110, 90)])
 # walls (flat): one per type, then door panels and glass frame
 WM_DOOR_WOOD = N_TYPES
 WM_DOOR_STEEL = N_TYPES + 1
@@ -298,6 +412,21 @@ WM_KICK = N_TYPES + 3
 N_WM = N_TYPES + 4
 _WMAT_RGB = _WALL_RGB + [(128, 92, 60), (96, 100, 104), (70, 74, 78), (120, 124, 128)]
 
+# decals (assets/decals.png): 8x8 texels per decal (4x4 px blocks, -1 = transparent)
+_DECALS = sprite_sheet("assets/decals.png", TEX, TEX)
+DEC_N = 8
+DEC_TEX = [(rgb(sum([(p >> 16) & 255 for p in blk]) // len(blk), sum([(p >> 8) & 255 for p in blk]) // len(blk),
+                sum([p & 255 for p in blk]) // len(blk)) if len(blk) >= 5 else -1)
+           for k in range(N_DECALS) for by in range(DEC_N) for bx in range(DEC_N)
+           for blk in [[_DECALS[k * TEX * TEX + (by * 4 + j) * TEX + bx * 4 + i] for j in range(4) for i in range(4)
+                        if _DECALS[k * TEX * TEX + (by * 4 + j) * TEX + bx * 4 + i] >= 0]]]
+_DEC_OPAQUE = [[p for p in _DECALS[k * TEX * TEX:(k + 1) * TEX * TEX] if p >= 0] for k in range(N_DECALS)]
+DEC_AVG_R = [sum([(p >> 16) & 255 for p in _DEC_OPAQUE[k]]) / max(1, len(_DEC_OPAQUE[k])) for k in range(N_DECALS)]
+DEC_AVG_G = [sum([(p >> 8) & 255 for p in _DEC_OPAQUE[k]]) / max(1, len(_DEC_OPAQUE[k])) for k in range(N_DECALS)]
+DEC_AVG_B = [sum([p & 255 for p in _DEC_OPAQUE[k]]) / max(1, len(_DEC_OPAQUE[k])) for k in range(N_DECALS)]
+DEC_HAS = [1 if len([p for p in DEC_TEX[k * DEC_N * DEC_N:(k + 1) * DEC_N * DEC_N] if p >= 0]) >= 8 else 0
+           for k in range(N_DECALS)]
+DEC_MATCH = 7000                # max squared rgb distance from a decal's average color
 
 # color tables: X_C[L * N_X + material]
 FLOOR_C = [rgb(min(255, round(_FMAT_RGB[m][0] * _LIT[L][0])), min(255, round(_FMAT_RGB[m][1] * _LIT[L][1])),
@@ -333,15 +462,89 @@ TEX_C = [rgb(min(255, round(((q >> 8) & 15) * 17 * _LIT[L][0])), min(255, round(
              min(255, round((q & 15) * 17 * _LIT[L][2]))) if L < N_LIT else
          rgb(((q >> 8) & 15) * 17, ((q >> 4) & 15) * 17, (q & 15) * 17)
          for L in range(NLP) for q in _TUSED]
-# tiles: TILE4[key * 4 + variant]; key = TILE_KEY[cell] (its type, or N_TYPES for the
-# office desk). -2 = W/w wall, textured by the room it faces: WFACE_TILE. The variant
-# is hashed per meter of wall at runtime, so 1 m tiles are never cut at cell edges.
-TILE_KEY = [N_TYPES if (MAP[c // MAP_W][c % MAP_W] == "K" and c // MAP_W >= 31) else TYPE[c] for c in range(NC)]
-TILE4 = [(-2 if t in (TY_EXT_WALL, TY_INT_WALL) else TYPE_WALL_TILE_ALT[t][h]) for t in range(N_TYPES) for h in range(4)] + [T_DESK] * 4
-# WFACE_TILE[((t == w) * N_TYPES + facing floor type) * 4 + variant]
-WFACE_TILE = [FACE_WALL_TILE_ALT[f][h] if FACE_WALL_TILE_ALT[f][h] >= 0 else
-              (FACE_WALL_TILE[f] if FACE_WALL_TILE[f] >= 0 else TYPE_WALL_TILE[TY_INT_WALL if w == 1 else TY_EXT_WALL])
-              for w in range(2) for f in range(N_TYPES) for h in range(4)]
+# --- wall faces ---------------------------------------------------------------------------
+# Renderer-only tile ids (>= N_WALL_TILES) only change the height bands: the window and the
+# glass doors seen from inside show store wall above 3 m instead of the red outside fascia.
+T_SILL_IN = N_WALL_TILES
+T_GDOOR_IN = N_WALL_TILES + 1
+BANDS = TILE_BANDS + [T_SILL, T_HEADER, T_HEADER, T_STORE_WALL,
+                      T_GLASS_DOOR_LOW, T_GLASS_DOOR, T_GLASS_DOOR_TOP, T_STORE_WALL]
+A3_TILE = ACT3_TILE + [T_SILL_IN, T_GDOOR_IN]
+# wall decor (art.py DECOR_*), adjusted to the round-2 map: no second ATM (the 3D ATM model
+# stands on the east wall), the water heater and lockers are real cells now, no stall door
+# behind the toilet; plus a few additions
+_DECOR_DROP = [(45, 22, 1), (16, 31, 2), (10, 31, 2), (11, 31, 2), (12, 31, 2), (27, 42, 3), (26, 42, 3)]
+_DECOR_ADD = [(16, 31, 2, T_SUPPLY_SHELF), (10, 31, 2, T_CINDER_D), (45, 22, 1, T_POSTER_ENERGY),
+              (2, 39, 0, T_TIME_CLOCK), (32, 42, 2, T_AC_UNIT), (44, 42, 2, T_ALLEY_PIPES)]
+_DEC = ([(DECOR_CX[i], DECOR_CY[i], DECOR_SIDE[i], DECOR_TILE[i]) for i in range(N_DECOR)
+         if (DECOR_CX[i], DECOR_CY[i], DECOR_SIDE[i]) not in _DECOR_DROP] + _DECOR_ADD)
+_FDEC = [max([d[3] for d in _DEC if d[0] == (f // 4) % MAP_W and d[1] == f // 4 // MAP_W and d[2] == f % 4], default=-1)
+         for f in range(NC * 4)]
+# the cell in front of each face (the one a ray comes from)
+_FFRONT = [(c + 1 if s == 0 and c % MAP_W < MAP_W - 1 else c - 1 if s == 1 and c % MAP_W > 0 else
+            c + MAP_W if s == 2 and c + MAP_W < NC else c - MAP_W if s == 3 and c >= MAP_W else c)
+           for c in range(NC) for s in range(4)]
+_LOGO_C0 = 13                   # LAST STOP sign: G cells 13..20 of row 13, north face (5 tiles over 4.8 m)
+_LOGO_C1 = 20
+# per face: (4 tiles, mapping) mapping 0 = world 1 m, 1 = stretched over its run, 2 = logo sequence
+_FROW = [([_FDEC[f]] * 4, 1) if _FDEC[f] >= 0 else
+         ([(T_GDOOR_IN if _INDOOR[TYPE[_FFRONT[f]]] == 1 else T_GLASS_DOOR)] * 4, 1) if t == TY_DOOR_FRONT else
+         ([T_WOOD_DOOR] * 4, 1) if t == TY_DOOR_IN else
+         ([(EXIT_DOOR_INSIDE if s == 3 else EXIT_DOOR_OUTSIDE)] * 4, 1) if t == TY_DOOR_EXIT else
+         ([T_SHED_DOOR] * 4, 1) if t == TY_SHED_DOOR else
+         ([T_LOGO_0] * 4, 2) if (t == TY_WINDOW and s == 3 and cy == 13 and _LOGO_C0 <= cx <= _LOGO_C1) else
+         ([(T_SILL_IN if _INDOOR[TYPE[_FFRONT[f]]] == 1 else T_SILL)] * 4, 0) if t == TY_WINDOW else
+         (list(ALLEY_TILE_ALT), 0) if (t == TY_EXT_WALL and s == 2 and cy == 42) else
+         (list([(FACE_WALL_TILE_ALT[fr][h] if FACE_WALL_TILE_ALT[fr][h] >= 0 else
+                  FACE_WALL_TILE[fr] if FACE_WALL_TILE[fr] >= 0 else TYPE_WALL_TILE[t]) for h in range(4)]), 0)
+         if t in (TY_EXT_WALL, TY_INT_WALL) else
+         ([ENDCAP_TILE_ALT[0]] * 4, 1) if (t == TY_SHELF and s < 2) else
+         ([T_DESK] * 4, 0) if (t == TY_COUNTER and cy >= 31) else
+         ([T_CURB_FACE] * 4, 0) if t == TY_CURB else
+         ([T_CURB_ISLAND] * 4, 0) if t == 4 else
+         ([T_CANOPY_FASCIA] * 4, 0) if t == TY_CANOPY else
+         (list(TYPE_WALL_TILE_ALT[t]), 0) if t < _NT0 else
+         ([SUGGEST_WALL_TILE[t - _NT0]] * 4, 0)
+         for f in range(NC * 4)
+         for t in [TYPE[f // 4]] for s in [f % 4] for cx in [(f // 4) % MAP_W] for cy in [f // 4 // MAP_W]
+         for fr in [_ROOMT[TYPE[_FFRONT[f]]]]]
+# dedupe the tile rows: TV4[row * 4 + variant]; the second half is the act-3 version
+_FKEY = ["|" + "".join([chr(r[0][h] + 400) for h in range(4)]) for r in _FROW]
+_FKSTR = "".join(_FKEY)
+_FFIRST = [_FKSTR.find(k) // 5 for k in _FKEY]
+_FUNIQ = [i for i in range(NC * 4) if _FFIRST[i] == i]
+N_TV = len(_FUNIQ)
+TV4 = ([_FROW[i][0][h] for i in _FUNIQ for h in range(4)] +
+       [(A3_TILE[_FROW[i][0][h]] if _FROW[i][0][h] >= 0 else -1) for i in _FUNIQ for h in range(4)])
+FACE_G = [(-1 if _FROW[f][0][0] < 0 else _FUNIQ.index(_FFIRST[f])) for f in range(NC * 4)]
+# runs of stretched faces along their wall (same tiles and mapping): start and length in cells
+_FRK = [_FKEY[f] + str(_FROW[f][1]) for f in range(NC * 4)]
+_FSTEP = [1 if f % 4 >= 2 else MAP_W for f in range(NC * 4)]
+_FPOS = [((f // 4) % MAP_W if f % 4 >= 2 else f // 4 // MAP_W) for f in range(NC * 4)]
+_FLEFT = [(min([j for j in range(1, 16) if _FPOS[f] - j < 0 or _FRK[f - j * _FSTEP[f] * 4] != _FRK[f]]) - 1)
+          if _FROW[f][1] > 0 else 0 for f in range(NC * 4)]
+_FRIGHT = [(min([j for j in range(1, 16) if _FPOS[f] + j >= (MAP_W if f % 4 >= 2 else MAP_H) or
+                 _FRK[f + j * _FSTEP[f] * 4] != _FRK[f]]) - 1)
+           if _FROW[f][1] > 0 else 0 for f in range(NC * 4)]
+_FREP = [(5 if _FROW[f][1] == 2 else max(1, round((_FLEFT[f] + _FRIGHT[f] + 1) * CELL))) for f in range(NC * 4)]
+# stretched: u = frac((along - FACE_U0) * FACE_US); logo: a = (FACE_U0 - along) * -FACE_US
+# (the logo is seen from the north, so it runs right to left in world x)
+FACE_U0 = [((_FPOS[f] - _FLEFT[f]) * CELL if _FROW[f][1] == 1 else (_FPOS[f] + _FRIGHT[f] + 1) * CELL)
+           if _FROW[f][1] > 0 else 0 for f in range(NC * 4)]
+FACE_US = [(_FREP[f] / ((_FLEFT[f] + _FRIGHT[f] + 1) * CELL) * (-1 if _FROW[f][1] == 2 else 1))
+           if _FROW[f][1] > 0 else 0 for f in range(NC * 4)]
+# glass (windows, front doors): texture slot per face; texels equal to plain night glass are
+# skipped, so only signs, handprints and frames are drawn over what is seen through the glass
+GL_TILES = [T_GLASS, T_GLASS_DECAL, T_GLASS_HANDS, T_GLASS_DOOR, T_GLASS_DOOR_HANDS]
+GL_A3 = [2, 1, 2, 4, 4]
+_GL_DECAL_CX = [16, 17, 26, 27]
+GLASS_FT = [(3 if TYPE[f // 4] == TY_DOOR_FRONT else 1 if (f // 4) % MAP_W in _GL_DECAL_CX else 0)
+            if (TYPE[f // 4] in (TY_WINDOW, TY_DOOR_FRONT) and f % 4 >= 2) else -1 for f in range(NC * 4)]
+_GL0 = _WALLS[T_GLASS * TEXELS:(T_GLASS + 1) * TEXELS]
+GTQ = [(TEXQ[t * TEXELS + i] if (abs(((_WALLS[t * TEXELS + i] >> 16) & 255) - ((_GL0[i] >> 16) & 255)) +
+                                 abs(((_WALLS[t * TEXELS + i] >> 8) & 255) - ((_GL0[i] >> 8) & 255)) +
+                                 abs((_WALLS[t * TEXELS + i] & 255) - (_GL0[i] & 255)) > 54) else -1)
+       for t in GL_TILES for i in range(TEXELS)]
 DOOR_TILE = [T_GLASS_DOOR, T_WOOD_DOOR, T_EXIT_DOOR]
 # door leaves are 2 cells (1.2 m) wide: DOOR_U0[cell] = the leaf's first cell along the wall
 DOOR_U0 = [((c % MAP_W) - ((c % MAP_W) - (21 if DOOR_ID[c] == 0 else 31 if DOOR_ID[c] == 1 else 9)) % 2)
@@ -413,11 +616,12 @@ SPOT_SIGN_X, SPOT_SIGN_Y = 26.4 * CELL, 13.2 * CELL                             
 SPOT_PHOTO_X, SPOT_PHOTO_Y, SPOT_PHOTO_Z = 4.5 * CELL, 33.5 * CELL, 1.2        # Danny's photo, back room shelf end
 SPOT_NOTE_SCHEDULE_X, SPOT_NOTE_SCHEDULE_Y = 35 * CELL, 32.2 * CELL            # old schedule, office
 SPOT_NOTE_CLIPPING_X, SPOT_NOTE_CLIPPING_Y = 24 * CELL, 32.4 * CELL            # newspaper clipping, back room
+SPOT_SHED_X, SPOT_SHED_Y = 16 * CELL, 46.4 * CELL                                # Ray's storm shed door (padlocked), alley
 PUMP_X = [11 * CELL, 14.5 * CELL, 33 * CELL, 36.5 * CELL]                                  # pump 1..4 (island row y = 3.5)
 PUMP_Y = [7 * CELL, 7 * CELL, 7 * CELL, 7 * CELL]
-RAY_GLIMPSE_X = [37.2 * CELL, 9.6 * CELL, 12.5 * CELL, 18.5 * CELL, 24.8 * CELL]                       # pump 4, left window, alley, back room, restroom
-RAY_GLIMPSE_Y = [8.8 * CELL, 11.2 * CELL, 44.5 * CELL, 40.5 * CELL, 39.8 * CELL]
-CCTV_X = [4 * CELL, 44 * CELL, 4 * CELL, 2.4 * CELL]                                     # cameras: pumps, floor, back room, alley
-CCTV_Y = [3 * CELL, 14.6 * CELL, 32.8 * CELL, 46.8 * CELL]
+RAY_GLIMPSE_X = [37.2 * CELL, 9.6 * CELL, 17.6 * CELL, 18.5 * CELL, 24.8 * CELL]                       # pump 4, left window, by his shed, back room, restroom
+RAY_GLIMPSE_Y = [8.8 * CELL, 11.2 * CELL, 46.4 * CELL, 40.5 * CELL, 39.8 * CELL]
+CCTV_X = [4 * CELL, 44 * CELL, 4 * CELL, 24 * CELL]                                     # cameras: pumps, floor, back room, alley (+ shed)
+CCTV_Y = [3 * CELL, 14.6 * CELL, 32.8 * CELL, 43.4 * CELL]
 CCTV_Z = [4.0, 2.8, 2.6, 3.0]
-CCTV_YAW = [40, 150, 30, 10]
+CCTV_YAW = [40, 150, 30, 165]

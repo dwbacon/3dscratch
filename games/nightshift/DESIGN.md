@@ -152,8 +152,18 @@ slots → `VARIANT_RGB` index), `obj_anim` (walk swing −1..1), `obj_pose`
 * `walkable(x, y, radius)` → 1/0 against map + closed doors + solid objects.
 * `set_door(door_id, open)`, `door_open` list, `DOOR_CELLS` constant.
 * `screen_point(x, y, z)` → sets `sp_x, sp_y, sp_d` (screen coords, depth; `sp_d <= 0` = behind).
-* `player_init()`, `player_update()` (movement, mouse look, head bob,
-  footsteps noise, collision, sets camera globals).
+* `walkable_ex(x, y, radius, ignore)`: walkable() ignoring object id `ignore`
+  (an NPC testing its own spot); `cell_blocked(cell)` → 1 for solid cells and closed doors.
+* Doors (world.py): ids 0 front, 1 back, 2 office, 3 restroom, 4 exit;
+  `DOOR_KIND` (0 glass, 1 wood, 2 steel), `DOOR_X/DOOR_Y` centers (m),
+  `DOOR_OPEN_DEFAULT`, `DOOR_ID[cell]` (−1 = not a door).
+* `spawn_obj(kind, x, y, yaw)` → id, `free_obj(i)`, `add_decal(x, y, r, color, alpha)`.
+* `set_quality` 0/1/2 → `QUALITY_COLS` = 96 / 120 / 160 ray columns.
+* `player_init()`, `player_update()`: WASD move, arrow keys look (no mouse),
+  Space jump (`airborne`, `pl_vz`, `pl_jz`), subtle head bob (`pl_bob`),
+  footstep `noise`, collision; sets the camera globals.
+* Viewmodel (3D hands, kinds 60–68): `draw_viewmodel()`; empty hands stay at
+  your sides, off screen; held items (mop, flashlight, box, cup) are shown.
 
 ### Text rule (decided by the player): no speech bubbles, ever
 All text — prompts, interaction hints, subtitles, menus, notes, HUD, endings —

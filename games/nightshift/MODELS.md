@@ -191,6 +191,21 @@ own lights, drop the kind from the loop (`if ENVP_K[e] != K_CEIL_LIGHT`).
 | stacked-part draw order (§3 step 5) | **not yet** — car cabin / lids get overdrawn |
 | cap-inside strokes (§3 step 6) | n/a (engine has its own clipped strokes) |
 
+## 6b. Content pass 2 (kinds 49-59 and 69-98)
+
+* Kinds 49-59 are appended to `ENV_MODELS`; 69-98 live in `ENV2_MODELS` (`ENV2_FIRST_KIND = 69`),
+  after the viewmodels, so models.py pads 60..68 and appends them. Next free kind: 99.
+* **Floor-anchored decor**: most new decor is authored at its absolute height (a radio on the
+  1.0 m counter has z 1.0..1.15) and placed with obj_z = 0, so tasks.py's crosshair picking
+  (which scores objects at obj_z) never prefers it over the note / radio / phone spot it sits
+  on. Exceptions (placed at their height): `K_WALL_CAM` (CCTV_Z), `K_EMERG_LIGHT` (~2.4 m), and
+  outdoor things on the island / curb (obj_z 0.15 / 0.12). Spawn `K_COINS`, `K_KEYS`,
+  `K_SODA_CUP` with obj_z = 0.
+* `ENV_SOLID_K/R` and `ENV_DRAW_K/D` (models_env.py) set collision radius and draw distance:
+  6 m small counter/desk/wall items, 9 m room fill, 22 m outdoor medium, 40 m poles/cars.
+  Existing indoor decor (end caps, racks, ladder, sinks, ...) now draws to 12 m.
+* `K_KEY_HOOK` pose 1 = store keys gone. Story wiring requests: CONTENT.md.
+
 ## 7. Model list and part counts
 
 Budgets: people/viewmodels ≤ 14 parts, props/decor ≤ 10. "far" = parts drawn
@@ -253,6 +268,17 @@ frame. Small decor has `MODEL_DRAW_DIST` 10 m, ceiling lights 25 m.
 | 46 | K_TOILET | 4 | 3 | 0.65*0.44*0.80 | prism |
 | 47 | K_EXIT_SIGN | 1 | 1 | 0.06*0.34*0.16 | tex glow |
 | 48 | K_TRASH_OUT | 2 | 2 | 0.56*0.56*0.96 | prism |
+| 49 | K_RADIO | 4 | 2 | 0.14*0.34*0.46 | prism tex |
+| 50 | K_WALL_CAM | 6 | 4 | 0.47*0.13*0.17 | glow |
+| 51 | K_EMERG_LIGHT | 5 | 3 | 0.17*0.34*0.20 | prism yaw tex |
+| 52 | K_STICKY_NOTE | 4 | 2 | 0.19*0.15*0.03 | prism yaw tex |
+| 53 | K_QUIT_NOTE | 5 | 3 | 0.98*0.44*0.39 | yaw |
+| 54 | K_CLIPPING | 3 | 1 | 0.01*0.21*0.32 | prism tex |
+| 55 | K_PILL_BOTTLE | 4 | 3 | 0.24*0.17*0.15 | prism yaw tex |
+| 56 | K_COINS | 4 | 3 | 0.09*0.11*0.01 | prism |
+| 57 | K_KEYS | 5 | 4 | 0.16*0.09*0.01 | prism yaw |
+| 58 | K_SODA_CUP | 5 | 3 | 0.44*0.27*0.09 | prism yaw tex |
+| 59 | K_TORN_BAGS | 7 | 5 | 1.03*0.78*0.34 | prism yaw tex |
 | 60 | K_VM_REACH | 9 | 9 | 0.49*0.16*0.15 | prism yaw |
 | 61 | K_VM_MOP | 13 | 13 | 0.39*0.57*0.41 | prism yaw |
 | 62 | K_VM_CUP | 8 | 8 | 0.29*0.17*0.22 | prism yaw tex |
@@ -262,7 +288,38 @@ frame. Small decor has `MODEL_DRAW_DIST` 10 m, ceiling lights 25 m.
 | 66 | K_VM_PHOTO | 8 | 6 | 0.26*0.40*0.29 | prism yaw tex |
 | 67 | K_VM_BUCKET | 7 | 6 | 0.70*0.32*0.38 | prism |
 | 68 | K_VM_FIST | 6 | 5 | 0.43*0.14*0.16 | prism yaw |
+| 69 | K_PALLET_BOXES | 4 | 3 | 1.24*1.00*1.25 | yaw tex |
+| 70 | K_HAND_TRUCK | 7 | 7 | 0.47*0.51*1.27 | prism |
+| 71 | K_BOX_STACK | 4 | 4 | 0.60*0.93*0.92 | yaw tex |
+| 72 | K_SQUEEGEE | 6 | 5 | 0.28*0.27*1.33 | prism yaw tex |
+| 73 | K_LIGHT_POLE | 5 | 5 | 1.72*0.50*7.00 | prism glow |
+| 74 | K_PARKED_CAR | 9 | 8 | 4.54*1.92*1.40 | yaw tex |
+| 75 | K_FLOOR_MAT | 2 | 2 | 0.92*1.52*0.01 |  |
+| 76 | K_CANDY_RACK | 3 | 3 | 0.27*0.52*0.96 | tex |
+| 77 | K_DESK_CLUTTER | 9 | 5 | 0.44*0.76*0.30 | prism yaw tex |
+| 78 | K_DESK_LAMP | 4 | 4 | 0.23*0.14*0.43 | prism glow |
+| 79 | K_TOWEL_DISP | 2 | 1 | 0.13*0.30*0.52 | tex |
+| 80 | K_SMALL_BIN | 3 | 2 | 0.28*0.28*0.36 | prism yaw |
+| 81 | K_BEDROLL | 4 | 4 | 2.00*0.84*0.23 | yaw tex |
+| 82 | K_SHED_CLUTTER | 8 | 7 | 0.83*0.57*0.52 | prism yaw tex glow |
+| 83 | K_NEWS_BOX | 3 | 3 | 0.46*0.52*1.04 | tex |
+| 84 | K_FRAMES | 3 | 2 | 0.02*0.82*0.46 | tex |
+| 85 | K_KEY_HOOK | 4 | 3 | 0.04*0.24*0.22 | tex pose |
+| 86 | K_FIRE_EXT | 5 | 3 | 0.17*0.20*0.97 | prism tex |
+| 87 | K_UMBRELLA_BIN | 6 | 4 | 0.33*0.32*0.98 | prism |
+| 88 | K_COP_CAR | 10 | 10 | 4.42*3.01*1.50 | yaw tex glow |
+| 89 | K_POLE_SIGN | 6 | 6 | 0.60*2.16*6.70 | prism tex glow |
+| 90 | K_UTILITY_POLE | 5 | 3 | 0.53*1.70*7.60 | prism |
+| 91 | K_CONDIMENTS | 7 | 6 | 0.16*0.74*0.17 | prism |
+| 92 | K_PUMP_N1 | 2 | 2 | 0.04*0.30*0.41 | tex |
+| 93 | K_PUMP_N2 | 2 | 2 | 0.04*0.30*0.41 | tex |
+| 94 | K_PUMP_N3 | 2 | 2 | 0.04*0.30*0.41 | tex |
+| 95 | K_PUMP_N4 | 2 | 2 | 0.04*0.30*0.41 | tex |
+| 96 | K_ROUTE_SIGN | 2 | 2 | 0.07*0.60*2.30 | tex |
+| 97 | K_JERKY_STAND | 3 | 2 | 0.21*0.26*0.38 | tex |
+| 98 | K_OLD_SCHEDULE | 3 | 1 | 0.01*0.22*0.35 | prism tex |
 
 Showroom: `bin/scratchpy run games/nightshift/dev/test_models.py --frames 24 --png out.png --png-every 1`
 (one page per frame: people front/3/4/back, close-ups, props, pose variants,
-pump/car/dumpster, decor, then the 9 viewmodels).
+pump/car/dumpster, decor, pages 12-17 the content-pass models, then the 9 viewmodels).
+In-engine check of the placements: `bin/scratchpy run games/nightshift/dev/test_content.py --frames 30 --full --png out.png --png-every 2`.

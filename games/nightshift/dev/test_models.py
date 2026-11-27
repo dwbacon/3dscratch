@@ -23,6 +23,12 @@ _SR_CAMS = [
     (0, 0, 1.40, 0, 30),        # 9 env B
     (0, 0, 1.62, 0, 10),        # 10 env C
     (0, 0, 1.62, 0, 0),         # 11 people, back view
+    (0, 0, 1.45, 0, 70),        # 12 counter story props (floor-anchored, on a 1 m counter)
+    (0, 0, 1.40, 0, 60),        # 13 small floor items (pill bottle, soda cup, torn bags, bins)
+    (0, 0, 1.62, 0, 0),         # 14 wall items (camera, emergency light, clipping, schedule, frames)
+    (0, 0, 1.55, 0, 55),        # 15 office desk (quit note + drawer, clutter, lamp)
+    (0, 0, 1.62, 0, 15),        # 16 room fill (pallet, hand truck, boxes, squeegee, news box, shed)
+    (0, 0, 1.62, 0, -40),       # 17 outside, big (pole sign, light pole, cars, utility pole)
 ]
 N_SR_PAGES = len(_SR_CAMS)
 SR_CAM_X = [c[0] for c in _SR_CAMS]
@@ -62,6 +68,19 @@ _SR_OBJS = (
        for j, k in enumerate(_SR_ENV_C)]
     + [(11, k, 3.6, (j - 3) * 0.72, 0, 0, _SR_PC[j][0], _SR_PC[j][1], _SR_PC[j][2], 0, 0)
        for j, k in enumerate(_SR_PEOPLE)]
+    + [(12, k, 0.75, (j - 2.5) * 0.2, 0, 180, 0, 0, 4, 0, 0) for j, k in enumerate([52, 56, 57, 49, 97, 30])]
+    + [(12, 91, 1.05, 0.0, 0, 180, 0, 0, 4, 0, 0)]
+    + [(13, k, 1.6, (j - 2.5) * 0.55, 0, 150, 0, 0, 4, 0, 0) for j, k in enumerate([55, 58, 80, 87, 76, 59])]
+    + [(14, 50, 2.2, -1.1, 2.3, 180, 0, 0, 4, 0, 0), (14, 51, 2.2, -0.5, 2.25, 180, 0, 0, 4, 0, 0)]
+    + [(14, k, 1.6, (j - 2) * 0.32, 0, 180, 0, 0, 4, 0, 0) for j, k in enumerate([54, 98, 85, 79, 86])]
+    + [(14, 84, 1.6, 0.95, 0, 180, 0, 0, 4, 0, 0)]
+    + [(15, 53, 0.25, -0.45, 0, 180, 0, 0, 4, 0, 0), (15, 77, 0.85, 0.1, 0, 180, 0, 0, 4, 0, 0),
+       (15, 78, 0.95, 0.55, 0, 180, 0, 0, 4, 0, 0)]
+    + [(16, k, 4.2, (j - 3.5) * 0.95, 0, 160, 0, 0, 4, 0, 0) for j, k in enumerate([69, 70, 71, 72, 83, 75, 82, 81])]
+    + [(17, 89, 14.0, -5.0, 0, 180, 0, 0, 4, 0, 0), (17, 73, 12.0, 4.5, 0, 180, 0, 0, 4, 0, 0),
+       (17, 74, 9.0, -1.5, 0, 200, 0, 0, 4, 0, 0), (17, 88, 9.5, 2.2, 0, 160, 0, 0, 4, 0, 0),
+       (17, 90, 15.0, 0.5, 0, 180, 0, 0, 4, 0, 0), (17, 96, 6.0, -3.0, 0, 180, 0, 0, 4, 0, 0)]
+    + [(17, 92 + n, 5.0, 1.0 + n * 0.5, 0, 180, 0, 0, 4, 0, 0) for n in range(4)]
 )
 N_SR_OBJS = len(_SR_OBJS)
 SR_PAGE = [o[0] for o in _SR_OBJS]

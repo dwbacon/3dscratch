@@ -33,7 +33,8 @@ TASK_HIT_REACH = 1.2
 TASK_BREW_TIME = 4.0
 TASK_SIPS = 3
 TASK_SIP_REST = 15              # tiredness per sip
-TASK_TIRED_RATE = 0.12          # tiredness per second
+TASK_TIRED_RATE = 0.06          # tiredness per second (20 -> 100 in ~22 min without coffee)
+TASK_ADRENALINE = 0.35          # act 3 with Ray inside: wide awake (tiredness per second, down)
 TASK_BOX_ITEMS = 6
 TASK_DIPS_PER_FILL = 3
 TASK_STROKES_PER_DIP = 4
@@ -65,9 +66,9 @@ K_PUNCH_CLOCK, K_BREAKER, K_SIGN = 18, 19, 20
 TASK_KIND_H = [0.9, 0.4, 0.3, 0.06, 0.2, 0.15, 0.6, 1.2, 0.2, 0.05, 0.8, 0.3, 1.0, 0.1, 0.15, 0.3, 0.15]
 
 # doors used with set_door(id, open): 0 front, 1 sales floor -> back room, 2 office,
-# 3 restroom, 4 back exit. (Assumed ids; engine owns the real DOOR_CELLS order.)
-TASK_DOOR_X = [SPOT_FRONT_DOOR_X, SPOT_BACK_DOOR_X, SPOT_OFFICE_DOOR_X, SPOT_RESTROOM_DOOR_X, SPOT_EXIT_X]
-TASK_DOOR_Y = [SPOT_FRONT_DOOR_Y, SPOT_BACK_DOOR_Y, SPOT_OFFICE_DOOR_Y, SPOT_RESTROOM_DOOR_Y, SPOT_EXIT_Y]
+# 3 restroom, 4 back exit (world.py DOOR_ID / DOOR_X / DOOR_Y: centre of each door's cells).
+TASK_DOOR_X = DOOR_X
+TASK_DOOR_Y = DOOR_Y
 TASK_DOOR_NAMES = ["front door", "door", "office door", "restroom door", "back exit"]
 DOOR_FRONT, DOOR_BACK, DOOR_OFFICE, DOOR_RESTROOM, DOOR_EXIT = 0, 1, 2, 3, 4
 
@@ -86,7 +87,8 @@ TASK_VM_SLIDE = 6.0             # show/hide speed (1/s)
 TASK_VM_DROP = 0.45             # meters below the frame when hidden
 
 # K_WET_SIGN from models_env.py (MODELS.md); -1 until it lands
-TASK_WET_SIGN_KIND = 34         # K_WET_SIGN (models_env.py)
+TASK_WET_SIGN_KIND = 34
+TASK_SODA_CUP_KIND = 58          # K_SODA_CUP (models_env): the cup that spilled         # K_WET_SIGN (models_env.py)
 
 CCTV_NAMES = ["PUMPS", "SALES FLOOR", "BACK ROOM", "ALLEY"]
 
@@ -94,7 +96,7 @@ CCTV_NAMES = ["PUMPS", "SALES FLOOR", "BACK ROOM", "ALLEY"]
 def tasks_init():
     global held, prompt, tiredness, health, flashlight_on, task_debug, task_sim
     global task_tk, task_to, task_held_obj, task_act_t, task_cool, task_restock_fill
-    global task_act_len, task_act_kind, task_vm_cur, task_vm_show, task_wet_sign
+    global task_act_len, task_act_kind, task_vm_cur, task_vm_show, task_wet_sign, task_spill_cup
     global vm_kind, vm_fwd, vm_left, vm_up, vm_yaw, vm_pitch
     global task_cup_obj, task_cup_sips, task_brew_t, task_brew_cup, task_cup_ready
     global task_bucket_water, task_mop_wet, task_spill_dec, task_spill_x, task_spill_y, task_streak_i
@@ -123,6 +125,7 @@ def tasks_init():
     task_vm_cur = -1
     task_vm_show = 0
     task_wet_sign = -1
+    task_spill_cup = -1
     vm_kind = -1
     vm_fwd = 0
     vm_left = 0
@@ -250,7 +253,7 @@ def task_add_spot(x, y, z, label):
 
 
 def task_spawn_spill(x, y):
-    global task_spill_dec, task_spill_x, task_spill_y, task_wet_sign
+    global task_spill_dec, task_spill_x, task_spill_y, task_wet_sign, task_spill_cup
     if task_spill_dec >= 0:
         dec_a[task_spill_dec] = TASK_SPILL_ALPHA
         dec_r[task_spill_dec] = 0.6
@@ -260,6 +263,8 @@ def task_spawn_spill(x, y):
     task_spill_dec = add_decal(x, y, 0.6, SOIL_RGB, TASK_SPILL_ALPHA)
     if TASK_WET_SIGN_KIND >= 0 and task_wet_sign == -1:
         task_wet_sign = task_spawn(TASK_WET_SIGN_KIND, x + 0.9, y - 0.4, 0, 200)
+    if task_spill_cup == -1:
+        task_spill_cup = task_spawn(TASK_SODA_CUP_KIND, x - 0.35, y + 0.2, 0, 30)
 
 
 def task_spawn_photo():
@@ -344,7 +349,8 @@ def task_find_target():
     task_to = -1
     for i in range(len(obj_k)):
         k = obj_k[i]
-        if k >= 4 and k != K_PUMP and k != K_CAR and obj_hide[i] == 0 and i != task_brew_cup:
+        # only interactive props (4..20): env decor and customer builds (21+) are not targets
+        if k >= 4 and k <= 20 and k != K_PUMP and k != K_CAR and obj_hide[i] == 0 and i != task_brew_cup:
             s = task_score(obj_x[i], obj_y[i], obj_z[i] + TASK_KIND_H[k - 4], TASK_REACH)
             if s < best:
                 best = s
@@ -702,9 +708,9 @@ def task_register_interact(o):
     global task_co_state, task_co_npc, task_co_n, task_co_scanned, task_co_cents, task_co_t
     global task_checkout_on, task_count_t
     if task_co_state == 0:
-        n = npc_waiting_at_register()
-        if n >= 0 and task_near_clerk() == 1:
-            task_co_npc = n
+        co_who = npc_waiting_at_register()
+        if co_who >= 0 and task_near_clerk() == 1:
+            task_co_npc = co_who
             task_co_n = random.randint(1, 4)
             task_co_scanned = 0
             task_co_cents = 0
@@ -714,7 +720,7 @@ def task_register_interact(o):
             task_co_state = 1
             task_checkout_on = 1
             task_show_checkout("", "$0.00")
-        elif n < 0 and act >= 2 and task_drawer_counted == 0 and task_near_clerk() == 1 and task_count_t <= 0:
+        elif co_who < 0 and act >= 2 and task_drawer_counted == 0 and task_near_clerk() == 1 and task_count_t <= 0:
             task_count_t = 3
             obj_pose[o] = 1
             sfx("register_drawer")
@@ -938,7 +944,10 @@ def tasks_update():
         task_debug = "cctv cam " + str(task_cctv_cam)
         task_vm_hide()
         return
-    tiredness = min(100, tiredness + TASK_TIRED_RATE * dt)
+    if act >= 3 and npc_ray_mode != "off":
+        tiredness = max(0, tiredness - TASK_ADRENALINE * dt)
+    else:
+        tiredness = min(100, tiredness + TASK_TIRED_RATE * dt)
     if task_act_t > 0:
         task_act_t -= dt
     if task_cool > 0:
@@ -957,9 +966,7 @@ def tasks_update():
         sd = task_streaks[j]
         if dec_a[sd] > 0:
             dec_a[sd] = max(0, dec_a[sd] - dt * 1.5)
-    # act 3: photo, flashlight
-    if act >= 3 and task_photo_obj == -1:
-        task_spawn_photo()
+    # act 3: flashlight (the story puts Danny's photo out when the power fails)
     if task_pf == 1 and (act >= 3 or task_has_flashlight == 1):
         if flashlight_on == 1:
             flashlight_on = 0
@@ -976,6 +983,10 @@ def tasks_update():
     if task_power_t > 0:
         task_power_t -= dt
     task_checkout_update()
+    # a locked front door that a leaving customer pushed open swings shut again behind them
+    if task_door_locked == 1 and door_open[DOOR_FRONT] == 1:
+        if npc_people_near(TASK_DOOR_X[DOOR_FRONT], TASK_DOOR_Y[DOOR_FRONT], 1.6) == 0:
+            set_door(DOOR_FRONT, 0)
     # target + prompt
     pick_center(TASK_REACH + 0.4)   # keeps pick_* fresh for story (notes, radio)
     task_find_target()

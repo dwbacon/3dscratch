@@ -21,6 +21,8 @@ vm_names = sorted([(v, k) for k, v in vars(models_vm).items() if k.startswith("K
 rows = [(k, NAMES[k], m) for k, m in enumerate(NPC_MODELS + PROP_MODELS)]
 rows += [(21 + j, dict(env_names).get(21 + j, "?"), m) for j, m in enumerate(models_env.ENV_MODELS)]
 rows += [(60 + j, dict(vm_names).get(60 + j, "?"), m) for j, m in enumerate(models_vm.VM_MODELS)]
+_e2 = models_env.ENV2_FIRST_KIND
+rows += [(_e2 + j, dict(env_names).get(_e2 + j, "K_PUMP_N%d" % (_e2 + j - 91)), m) for j, m in enumerate(models_env.ENV2_MODELS)]
 print("| kind | name | parts | far | size x*y*z (m) | features |")
 print("|---|---|---|---|---|---|")
 for k, name, m in rows:
@@ -42,7 +44,7 @@ for k, name, m in rows:
         feats.append("swing")
     if any(p[8] in (2, 3) for p in p12):
         feats.append("pose")
-    limit = 14 if k < 4 or 21 <= k <= 24 or k >= 60 else 10
+    limit = 14 if k < 4 or 21 <= k <= 24 or 60 <= k <= 68 else 10
     flag = "" if len(p12) <= limit else " **over**"
     print(f"| {k} | {name} | {len(p12)}{flag} | {far} | {max(xs) - min(xs):.2f}*{max(ys) - min(ys):.2f}*"
           f"{max(zs) - min(zs):.2f} | {' '.join(feats)} |")

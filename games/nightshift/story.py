@@ -96,7 +96,7 @@ def story_init():
     global story_safe_x, story_safe_y, story_where, story_amb, story_radio_on, story_radio_n
     global story_light_t, story_glimpse_spot, story_glimpse_t, story_tired_cd
     global story_retry_req, story_end_t, story_ray_t, story_gil_t, story_photo_seen, story_spots_ok
-    global story_idle_t, story_idle_n, story_started
+    global story_idle_t, story_idle_n, story_started, story_cust_next
     clock = C_START
     act = 1
     light_level = 0
@@ -137,6 +137,7 @@ def story_init():
     story_log = []
     story_note_read = [0] * 8
     story_started = 0
+    story_cust_next = 50
 
 
 # ------------------------------------------------------------ helpers
@@ -467,6 +468,14 @@ def advance(cap, rate):
 
 
 # ------------------------------------------------------------ act 1: the shift
+def story_quiet_rate():
+    """Late shift: when nobody is waiting and nothing is being said, the clock runs
+    twice as fast (no dead minutes before closing)."""
+    if npc_queue_len == 0 and story_talk <= 0 and story_phone == 0:
+        return RATE_ACT1 * 2
+    return RATE_ACT1
+
+
 def story_act1_ambient():
     """Hints in the corners: fire on the clock once the shift has reached a step."""
     if story_step >= S_CHECKOUT and clock > 203 and story_done[5] == 0:
@@ -509,7 +518,7 @@ def story_act1_ambient():
 
 
 def story_act1():
-    global act, objective
+    global act, objective, story_cust_next
     story_act1_ambient()
     s = story_step
     if s == S_CLOCK_IN:
@@ -534,6 +543,7 @@ def story_act1():
         if call_done(0):
             story_goto(S_COFFEE, "Make yourself a coffee")
             story_say("tut_coffee")
+            npc_schedule(0, clock + 5)           # first customer pulls in while the coffee brews
     elif s == S_COFFEE:
         advance(195, RATE_ACT1)
         if story_t > 40 and story_done[4] == 0:
@@ -543,12 +553,18 @@ def story_act1():
             story_say("sam_coffee_1")
             story_goto(S_CHECKOUT, "Ring up customers at the register")
             npc_schedule(0, clock + 2)
-            npc_schedule(0, clock + 7)
-            npc_schedule(0, clock + 13)
-            npc_schedule(0, clock + 19)
-            story_log_add("4 customers scheduled")
+            npc_schedule(0, clock + 8)
+            npc_schedule(0, clock + 15)
+            story_log_add("3 more customers scheduled")
+            story_cust_next = 50
     elif s == S_CHECKOUT:
         advance(240, RATE_ACT1)
+        # never softlock: if nobody is in line for a while, another car pulls in
+        if story_t > story_cust_next:
+            story_cust_next = story_t + 45
+            if npc_queue_len == 0 and npc_count < 3:
+                npc_schedule(0, clock)
+                story_log_add("extra customer (nobody in line)")
         if story_task("checkout"):
             story_say("sam_checkout_done")
             story_goto(S_RESTOCK, "Restock aisle two (boxes in the back room)")
@@ -622,7 +638,7 @@ def story_act1():
             npc_schedule(0, clock + 12)
             npc_schedule(0, clock + 20)
     elif s == S_LATE:
-        advance(395, RATE_ACT1)
+        advance(395, story_quiet_rate())
         if clock >= 395:
             story_goto(S_CALL3, "Answer the phone")
             story_ring("late")
@@ -634,7 +650,7 @@ def story_act1():
             story_goto(S_WIND, "Finish up. Closing at 1:00 AM")
             set_music("tension")
     elif s == S_WIND:
-        advance(C_CLOSE, RATE_ACT1)
+        advance(C_CLOSE, story_quiet_rate())
         if clock >= 410 and story_done[18] == 0:
             story_done[18] = 1
             story_flicker(0.8)
@@ -648,6 +664,7 @@ def story_start_act2():
     act = 2
     clock = C_CLOSE
     sfx("clock_chime")
+    npc_closing()
     story_say("tut_lock")
     story_goto(S_LOCK, "Close up: lock the door, flip the sign, count the drawer")
     story_log_add("ACT 2 closing")
@@ -706,7 +723,10 @@ def story_act3():
         if story_t > 2 and story_talk <= 0:
             story_end(2)
         return
-    advance(C_DAWN, RATE_ACT3)
+    if clock < C_POWER:
+        advance(C_DAWN, RATE_ACT3 * 1.5)      # the quiet hour before the power cut goes quicker
+    else:
+        advance(C_DAWN, RATE_ACT3)
     if clock >= C_POWER and story_done[30] == 0:
         story_done[30] = 1
         story_power_cut(1)

@@ -14,6 +14,8 @@ Public API
   npc_set_ray_mode(mode)         "off" | "stalk" | "hunt"
   npc_waiting_at_register(), npc_checkout_done(obj), npc_hit(obj, damage)
   npc_clear()                    remove every NPC (bodies stay), reset Ray flags
+  npc_closing()                  1:00 AM: cancel arrivals, browsers go to the register
+  npc_people_near(x, y, r)       count of NPC people near a point
 Globals written (read by story/ui/tasks)
   customers_hurt, customers_killed, health (punches)
   npc_caught, npc_ray_calmed     1 when Ray reached the player / was shown the photo
@@ -30,6 +32,8 @@ Doors: door ids are assigned in map scan order of each door's first cell
 """
 
 from world import *
+from models import MODEL_SOLID
+from models_place import *
 from engine import *
 from audio import *
 from script_lines import *
@@ -45,7 +49,13 @@ NPC_GIL = 99
 NPC_MAX = 10
 NCELL = MAP_W * MAP_H
 NPC_SLOTS = 32                       # flow-field cache; slot 0 = dynamic (toward the player)
-NPC_WALK = [1 - s for s in SOLID]
+# walkable for people: open map cells, minus the cells under solid decor (ice chest,
+# end caps, crates, ...) so paths go around props instead of into them
+NPC_WALK = [0 if SOLID[i] == 1 else
+            (0 if len([e for e in range(N_ENVP) if MODEL_SOLID[ENVP_K[e]] >= 0.25 and ENVP_Z[e] < 1.2 and
+                       (ENVP_X[e] - (i % MAP_W + 0.5) * CELL) ** 2 + (ENVP_Y[e] - (i // MAP_W + 0.5) * CELL) ** 2
+                       < MODEL_SOLID[ENVP_K[e]] ** 2]) > 0 else 1)
+            for i in range(MAP_W * MAP_H)]
 NPC_DOORCELL = [1 if TYPE[i] == LEGEND.index("D") or TYPE[i] == LEGEND.index("d") or TYPE[i] == LEGEND.index("E") else 0 for i in range(MAP_W * MAP_H)]
 NPC_FRONTCELL = [1 if TYPE[i] == LEGEND.index("D") else 0 for i in range(MAP_W * MAP_H)]
 # sight blockers: tall things, except glass (windows, front door); interior doors are checked live
@@ -60,6 +70,11 @@ NPC_BLOOD = rgb(96, 8, 10)
 NPC_SHIRTS = [0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11]
 NPC_PANTS = [6, 6, 4, 3, 7, 8]
 NPC_SKINS = [12, 13, 14, 15, 12, 15]
+NPC_CAPS = [0, 1, 2, 4, 7, 11]       # K_CUST_CAP: c3 is the cap colour
+# customer builds (models_env CUSTOMER_KINDS): 0 base, 21 tall, 22 hoodie, 23 cap, 24 heavy
+NPC_CUST_KINDS = [0, 21, 22, 23, 24]
+NPC_RADIUS = 0.2                     # body radius for walkable_ex
+NPC_BLOCK_GHOST = 0.8                # s blocked by objects/people before walking through them
 
 # roles
 R_CUST = 0
@@ -119,7 +134,7 @@ NPC_COFFEE_X = SPOT_COFFEE_X + 0.75
 NPC_COFFEE_Y = SPOT_COFFEE_Y
 NPC_QUEUE_GAP = 0.7
 NPC_QUEUE_MAX = 8
-BROWSE_X = [c * CELL for c in [10.5, 16.5, 22.5, 13.5, 19.5, 11.5, 24.5, 9.5, 21.5, 17.5, 5.6, 28.5]]
+BROWSE_X = [c * CELL for c in [10.5, 16.5, 22.5, 13.5, 19.5, 11.5, 24.5, 9.5, 21.5, 17.5, 5.6, 29.4]]
 BROWSE_Y = [c * CELL for c in [17.5, 17.5, 17.5, 20.5, 21.5, 24.5, 25.5, 29.5, 29.5, 28.5, 17.5, 22.5]]
 BROWSE_YAW = [90, 90, 90, 270, 90, 270, 90, 90, 90, 270, 180, 180]
 N_BROWSE = 12
@@ -128,6 +143,9 @@ PATROL_Y = [c * CELL for c in [32.5, 32.5, 33.5, 40.5, 40.5, 39.5, 36.5, 14.5, 1
 N_PATROL = 16
 GLIMPSE_ESC_X = [c * CELL for c in [46.5, 0.5, 0.5, 27.5, 27.5]]
 GLIMPSE_ESC_Y = [c * CELL for c in [9.5, 11.2, 44.5, 36.5, 36.5]]
+# act 3: where Ray appears (alley, by his shed) before walking in through the back exit
+NPC_RAY_ENTRY_X = SPOT_EXIT_X + 1.5
+NPC_RAY_ENTRY_Y = SPOT_EXIT_Y + 2.4
 # cars park beside the pump islands: pumps 1, 3 north lane, 2, 4 south lane
 CAR_PARK_Y = [2.6, 5.8, 2.6, 5.8]
 CAR_ROAD_Y = 0.6
@@ -141,10 +159,12 @@ def npc_init():
     global customers_hurt, customers_killed, npc_caught, npc_ray_calmed, npc_ray_mode, npc_ray_state
     global npc_ray_obj, npc_ray_x, npc_ray_y, npc_ray_dist, npc_ray_seen, npc_glimpses, npc_ray_visited
     global npc_gil, npc_gil_result, npc_walkouts, npc_count, npc_queue_len, npc_panic, npc_debug
-    global npc_line_cd, npc_dbg_t, npc_dyn_t, npc_fnext, npc_ray_n, npc_mutter_t, npc_r_heard_t
+    global npc_spawned, npc_line_cd, npc_dbg_t, npc_dyn_t, npc_fnext, npc_ray_n, npc_mutter_t, npc_r_heard_t
+    global npc_coins_obj
+    npc_coins_obj = -1
     global npc_obj, npc_role, npc_st, npc_t, npc_t2, npc_tx, npc_ty, npc_tc, npc_fs, npc_hp, npc_ph
     global npc_n, npc_imp, npc_car, npc_pump, npc_wp, npc_face, npc_hurt, npc_lc, npc_said, npc_aggr
-    global npc_door, npc_prev, npc_aware, npc_vis, npc_vis_t, npc_lsx, npc_lsy, npc_near
+    global npc_door, npc_prev, npc_aware, npc_vis, npc_vis_t, npc_lsx, npc_lsy, npc_near, npc_blk
     global npc_queue, npc_fcell, npc_fd, npc_bq, npc_door_of, npc_pump_used, npc_sk, npc_sa
     customers_hurt = 0
     customers_killed = 0
@@ -172,6 +192,7 @@ def npc_init():
     npc_fnext = 1
     npc_ray_n = -1
     npc_mutter_t = 12
+    npc_spawned = 0
     npc_r_heard_t = 0
     npc_obj = [-1] * NPC_MAX
     npc_role = [0] * NPC_MAX
@@ -200,6 +221,7 @@ def npc_init():
     npc_vis = [0] * NPC_MAX
     npc_vis_t = [0] * NPC_MAX
     npc_near = [0] * NPC_MAX
+    npc_blk = [0] * NPC_MAX
     npc_lsx = [0] * NPC_MAX
     npc_lsy = [0] * NPC_MAX
     npc_queue = []
@@ -459,17 +481,39 @@ def npc_move_toward(n, ax, ay, speed, final):
     if move_toward_c0 >= 0:
         move_toward_inside = NPC_WALK[move_toward_c0]
     move_toward_c = npc_cell(move_toward_nx, move_toward_ny)
-    if move_toward_inside == 0 or move_toward_c < 0 or NPC_WALK[move_toward_c] == 1:
+    if move_toward_inside == 0 or move_toward_c < 0:
+        # outside the map / inside a solid cell (car door, spawn spot): just walk
         obj_x[move_toward_o] = move_toward_nx
         obj_y[move_toward_o] = move_toward_ny
-    else:
-        move_toward_c = npc_cell(move_toward_nx, move_toward_y)
-        if move_toward_c >= 0 and NPC_WALK[move_toward_c] == 1:
+    elif npc_blk[n] > NPC_BLOCK_GHOST:
+        # stuck against a person or a prop for a while: grid-only (walk through them)
+        npc_blk[n] = npc_blk[n] - dt * 3
+        if NPC_WALK[move_toward_c] == 1:
             obj_x[move_toward_o] = move_toward_nx
-        else:
+            obj_y[move_toward_o] = move_toward_ny
+    elif NPC_WALK[move_toward_c] == 1 and walkable_ex(move_toward_nx, move_toward_ny, NPC_RADIUS, move_toward_o) == 1:
+        obj_x[move_toward_o] = move_toward_nx
+        obj_y[move_toward_o] = move_toward_ny
+        npc_blk[n] = max(0, npc_blk[n] - dt)
+    else:
+        move_toward_moved = 0
+        move_toward_c = npc_cell(move_toward_nx, move_toward_y)
+        # slide along one axis (only counts if that axis actually moves us)
+        if abs(move_toward_nx - move_toward_x) > 0.002:
+            if move_toward_c >= 0 and NPC_WALK[move_toward_c] == 1:
+                if walkable_ex(move_toward_nx, move_toward_y, NPC_RADIUS, move_toward_o) == 1:
+                    obj_x[move_toward_o] = move_toward_nx
+                    move_toward_moved = 1
+        if move_toward_moved == 0 and abs(move_toward_ny - move_toward_y) > 0.002:
             move_toward_c = npc_cell(move_toward_x, move_toward_ny)
             if move_toward_c >= 0 and NPC_WALK[move_toward_c] == 1:
-                obj_y[move_toward_o] = move_toward_ny
+                if walkable_ex(move_toward_x, move_toward_ny, NPC_RADIUS, move_toward_o) == 1:
+                    obj_y[move_toward_o] = move_toward_ny
+                    move_toward_moved = 1
+        if move_toward_moved == 0:
+            npc_blk[n] = npc_blk[n] + dt
+            if npc_blk[n] > NPC_BLOCK_GHOST:
+                npc_blk[n] = 2.0        # walk through for ~0.4 s
     npc_turn(move_toward_o, atan2d(move_toward_dy, move_toward_dx), 540)
     npc_ph[n] = npc_ph[n] + speed * dt * 277
     obj_anim[move_toward_o] = sind(npc_ph[n])
@@ -493,6 +537,9 @@ def npc_walk(n, speed):
         npc_near[n] = npc_near[n] + dt
         if npc_near[n] > 1.0:
             return 1
+    # the spot is taken by a prop or a person (blocked for a moment): close enough
+    if walk_dist < 0.7 and npc_blk[n] > 0.3:
+        return 1
     walk_c = npc_cell(walk_x, walk_y)
     walk_ax = walk_tx
     walk_ay = walk_ty
@@ -586,10 +633,15 @@ def npc_new(role, kind, x, y, yaw):
     new_n = npc_alloc()
     if new_n < 0:
         return -1
-    new_o = spawn_obj(kind, x, y, yaw)
+    new_kind = kind
+    if role == R_CUST and kind == NPC_K_CUSTOMER:
+        new_kind = NPC_CUST_KINDS[random.randint(0, len(NPC_CUST_KINDS) - 1)]
+    new_o = spawn_obj(new_kind, x, y, yaw)
     obj_c1[new_o] = NPC_SHIRTS[random.randint(0, len(NPC_SHIRTS) - 1)]
     obj_c2[new_o] = NPC_PANTS[random.randint(0, len(NPC_PANTS) - 1)]
     obj_c3[new_o] = NPC_SKINS[random.randint(0, len(NPC_SKINS) - 1)]
+    if new_kind == 23:
+        obj_c3[new_o] = NPC_CAPS[random.randint(0, len(NPC_CAPS) - 1)]
     obj_z[new_o] = 0
     npc_obj[new_n] = new_o
     npc_role[new_n] = role
@@ -615,6 +667,7 @@ def npc_new(role, kind, x, y, yaw):
     npc_vis[new_n] = 0
     npc_vis_t[new_n] = 0
     npc_near[new_n] = 0
+    npc_blk[new_n] = 0
     return new_n
 
 
@@ -655,6 +708,7 @@ def npc_walk_in(role, kind, from_east):
 
 def npc_spawn_customer(kind):
     """customer (kind NPC_K_CUSTOMER or NPC_K_COP) arriving by car if a pump is free; returns obj or -1."""
+    global npc_spawned
     spawn_customer_role = R_CUST
     if kind == NPC_K_COP:
         spawn_customer_role = R_COP
@@ -681,6 +735,9 @@ def npc_spawn_customer(kind):
         npc_wp[spawn_customer_n] = 1
         sfx_at("car_arrive", 0, CAR_ROAD_Y)
     npc_n[spawn_customer_n] = random.randint(1, 3)
+    if npc_spawned < 2:
+        npc_n[spawn_customer_n] = 1            # the first customers of the night don't dawdle
+    npc_spawned += 1
     if spawn_customer_role == R_COP:
         npc_hp[spawn_customer_n] = 120
         npc_n[spawn_customer_n] = 1
@@ -765,14 +822,47 @@ def npc_set_ray_mode(mode):
         if set_ray_mode_d > set_ray_mode_bd and set_ray_mode_d * CELL < 27:
             set_ray_mode_bd = set_ray_mode_d
             set_ray_mode_best = k
-    set_ray_mode_n = npc_new(R_HUNTER, NPC_K_RAY, PATROL_X[set_ray_mode_best], PATROL_Y[set_ray_mode_best], 0)
-    if set_ray_mode_n < 0:
-        return
+    if py < SPOT_EXIT_Y - 1.5:
+        # he comes from his shed in the alley, in through the back exit (forcing it if it's shut)
+        set_ray_mode_n = npc_new(R_HUNTER, NPC_K_RAY, NPC_RAY_ENTRY_X, NPC_RAY_ENTRY_Y, 270)
+        if set_ray_mode_n < 0:
+            return
+        npc_st[set_ray_mode_n] = ST_R_PATROL
+        npc_n[set_ray_mode_n] = 0
+        npc_goto(set_ray_mode_n, PATROL_X[0], PATROL_Y[0])
+    else:
+        # the player is out in the alley: start him inside, at the far patrol point
+        set_ray_mode_n = npc_new(R_HUNTER, NPC_K_RAY, PATROL_X[set_ray_mode_best], PATROL_Y[set_ray_mode_best], 0)
+        if set_ray_mode_n < 0:
+            return
+        npc_st[set_ray_mode_n] = ST_R_LOOK
+        npc_t[set_ray_mode_n] = 2
+        npc_n[set_ray_mode_n] = set_ray_mode_best
     npc_hp[set_ray_mode_n] = 999
-    npc_st[set_ray_mode_n] = ST_R_LOOK
-    npc_t[set_ray_mode_n] = 2
-    npc_n[set_ray_mode_n] = set_ray_mode_best
     npc_ray_n = set_ray_mode_n
+
+
+def npc_closing():
+    """1:00 AM: no more arrivals; anyone still browsing heads for the register."""
+    npc_sk.clear()
+    npc_sa.clear()
+    for n in range(NPC_MAX):
+        if npc_obj[n] >= 0:
+            if npc_role[n] == R_CUST and (npc_st[n] == ST_BROWSE or npc_st[n] == ST_BROWSE_GO):
+                npc_n[n] = 0
+                npc_join_queue(n)
+
+
+def npc_people_near(x, y, r):
+    """number of visible NPC people within r m of (x, y)."""
+    people_near_c = 0
+    for n in range(NPC_MAX):
+        people_near_o = npc_obj[n]
+        if people_near_o >= 0:
+            if obj_hide[people_near_o] == 0 and npc_role[n] != R_GLIMPSE:
+                if (obj_x[people_near_o] - x) ** 2 + (obj_y[people_near_o] - y) ** 2 < r * r:
+                    people_near_c += 1
+    return people_near_c
 
 
 def npc_clear():
@@ -1037,7 +1127,7 @@ def npc_face_player(n, rate):
 
 
 def npc_update_person(n):
-    global npc_walkouts, npc_gil_result, npc_gil, health, npc_panic
+    global npc_walkouts, npc_gil_result, npc_gil, health, npc_panic, npc_coins_obj
     update_person_o = npc_obj[n]
     update_person_st = npc_st[n]
     update_person_role = npc_role[n]
@@ -1092,6 +1182,9 @@ def npc_update_person(n):
                 npc_said[n] = 1
                 if update_person_role == R_RAYC:
                     npc_say("ray_coins", 1)
+                    if npc_coins_obj == -1:     # he counts his coins out on the counter
+                        npc_coins_obj = spawn_obj(K_COINS, SPOT_REGISTER_X - 0.25, SPOT_REGISTER_Y + 0.1, 0)
+                        obj_z[npc_coins_obj] = 0
                 elif update_person_role == R_CUST:
                     npc_say(f"cust_greet_{random.randint(1, CUST_GREET_COUNT)}", 0)
     elif update_person_st == ST_QUEUE_WAIT:
