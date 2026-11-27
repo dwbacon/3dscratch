@@ -1,218 +1,145 @@
-# Scratch‑Python Compiler Guide
+# scratchpy language guide
 
-This compiler targets a **Scratch-mappable Python subset**. You write valid Python
-syntax that maps cleanly to Scratch 3.0 blocks. The compiler emits a full SB3
-project (project.json + assets) and embeds the original Python source in
-`meta.pythonSource` for exact round‑trip decompiles.
+scratchpy compiles normal Python syntax with Python semantics to Scratch 3.
+Anything that has no Scratch equivalent is a compile error with a file, line
+and column, never a silently different program.
 
-## Core Concepts
-
-### 1) Targets (Stage + Sprites)
-Use `with sprite(...)` and `with stage(...)` to scope scripts and variables.
-Anything outside a `with sprite(...)` block goes to the default `Sprite1`.
-
-Costume paths are resolved relative to the project root (or can be absolute).
-Do not add `import` statements in compiled files; the compiler does not support
-imports. For editor hints, open `scratchpy.py` in your editor or use editor
-config (e.g., extraPaths) instead of in‑file imports.
+## Targets
 
 ```python
-with stage(costumes=["assets/backdrop.svg"]):
-    @when_flag_clicked
-    def intro():
-        print("Welcome")
+with stage(backdrops=["assets/sky.svg"], sounds=["assets/wind.wav"]):
+    score = 0                       # stage variables are global
 
-with sprite("Player", costumes=["assets/player.svg"], x=0, y=0):
+with sprite("Player", costumes=[("idle", "assets/p.png"), ("run", "assets/r.png", 16, 30)],
+            x=0, y=-100, size=80, visible=True):
     @when_flag_clicked
     def main():
-        move(10)
+        ...
 ```
 
-### 2) Events (Decorators)
-Event decorators compile into hat blocks. Supported:
+* Costumes: `"path"`, `(name, path)` or `(name, path, center_x, center_y)`.
+  Centers default to the image center (SVG size or PNG size). Paths resolve
+  relative to the source file, then the project root.
+* Top-level statements of a `with` block form a green-flag script.
+* Code outside any `with` block goes to `Sprite1`; its top-level variables
+  become globals when other sprites use them.
+* Stage variables/lists are global no matter where in the file the stage is.
 
-- `@when_flag_clicked`
-- `@when_key_pressed("space")`
-- `@when_sprite_clicked`
-- `@when_backdrop_switches_to("backdrop1")`
-- `@when_loudness_greater_than(10)`
-- `@when_timer_greater_than(5)`
-- `@when_receive("message")`
-- `@when_start_as_clone`
+## Events
 
-### 3) Custom Blocks (My Blocks)
-Use `@custom_block` to define a Scratch custom block. Parameters are inferred
-from the function signature and the `%` placeholders in the proccode string.
+`@when_flag_clicked`, `@when_key_pressed("space")`, `@when_sprite_clicked`,
+`@when_stage_clicked`, `@when_receive("msg")`, `@when_backdrop_switches_to("b")`,
+`@when_timer_greater_than(5)`, `@when_loudness_greater_than(10)`,
+`@when_start_as_clone`. Inside an event script, `return` stops the script.
+
+## Functions are custom blocks
+
+Every plain `def` becomes a Scratch custom block (it is **not** inlined):
 
 ```python
-@custom_block("draw line %n %n", warp=False)
-def draw_line(dx, dy):
-    move(dx)
-    turn_right(dy)
+def clamp(v, lo=0, hi=100):
+    if v < lo:
+        return lo
+    return min(v, hi)
+
+x = clamp(150)          # call block, then read clamp.return
 ```
 
-Supported placeholder types:
-- `%n` number
-- `%s` string
-- `%b` boolean
+* Parameters are the block's inputs (argument reporters). A parameter you
+  reassign is copied into a local first, exactly like Python.
+* `return value` works anywhere, including inside loops (it becomes
+  *stop this script* after storing `name.return`). Calls inside expressions,
+  `while` conditions and arguments are hoisted correctly.
+* **Locals**: loop variables and names used only inside one function are
+  renamed `function.name`, so a caller's `i` never clobbers a callee's `i`.
+  Use `global x` to write a sprite/global variable.
+* **Recursion** works: a recursive function pushes its locals onto
+  `function._stack` around recursive calls.
+* **Warp**: functions run without screen refresh unless they (transitively)
+  `wait`, glide, ask, broadcast-and-wait or loop forever. Override with
+  `@warp` / `@no_warp`.
+* `@custom_block("draw %s at %s %s", warp=True)` sets an explicit proccode.
+  Parameters annotated `: bool` become boolean (`%b`) inputs; `: str` marks
+  string parameters for `+`.
 
-Custom blocks do not return values.
+## Control flow
 
-**Run without screen refresh (warp):**
-Set `warp=True` to enable Scratch’s “Run without screen refresh” option.
+`if/elif/else`, `while`, `for i in range(a, b, step)`, `for x in items`,
+`for ch in text`, `for i, x in enumerate(items)`, `break`, `continue`,
+`a if c else b`, chained comparisons, `and/or/not`, `pass`, tuple assignment
+(`a, b = b, a`), `del items[i]`. Not supported: `try`, classes, generators,
+`with` inside functions, `while/else`, `for/else`, nested functions, lambdas.
+
+Note: Scratch's `and`/`or` evaluate both sides; a function call on the right
+of `and` runs even when the left side is false.
+
+## Values
+
+* Numbers and strings. `True`/`False` are 1/0. `None` is an error.
+* `+` joins when either side is a string (literals, f-strings, `str()`,
+  variables that only ever hold strings, lists of strings).
+* f-strings support `{x}`, `{x:.2f}` (rounds; no zero padding) and `{x:d}`.
+* `int()` truncates toward zero; `math.floor` is the cheaper one-block floor.
+* `math.sin/cos/tan/asin/acos/atan/atan2` use radians like Python;
+  `sind/cosd/tand/asind/acosd/atand/atan2d` use degrees and cost one block.
+* `**`: small integer powers become multiplications, `** 0.5` is `sqrt`,
+  `10 ** x` and `math.e ** x` are native; other powers use `e^(y·ln x)`
+  (positive bases only).
+* `round(x, n)`, `abs`, `min`, `max`, `len`, `float`, `str`,
+  `random.randint/uniform/random/choice/randrange`, `math.floor/ceil/sqrt/log/
+  log10/exp/hypot/degrees/radians/pi/e`.
+
+Scratch differences you can't compile away: `==` on strings ignores case,
+numbers are doubles (no big ints), `round(2.5)` is 3, and `2.0` prints as `2`.
+
+## Lists
+
+`items = [1, 2, 3]`, `items.append/insert/pop/remove/clear/extend`,
+`items.index(x)`, `x in items`, `len(items)`, `items[i]`, `items[-1]`,
+`items[i] = v`, `v = items.pop()`, `[0] * n`, comprehensions. Indexes are
+Python's 0-based indexes; the compiler converts to Scratch's 1-based slots.
+Lists are flat (numbers and strings only).
+
+## Compile-time constants and data
+
+Module-level `UPPER_CASE` names assigned once are evaluated by the compiler:
 
 ```python
-@custom_block("fast draw %n", warp=True)
-def fast_draw(steps):
-    for _ in range(steps):
-        move(1)
+SIZE = 32
+SINES = [math.sin(i / 64 * math.tau) for i in range(64)]
+BRICK = texture("assets/brick.png", size=(32, 32))     # flat 0xRRGGBB list, -1 = transparent
+TILES = sprite_sheet("assets/tiles.png", 16, 16)       # every tile, each contiguous
+W = texture_width("assets/brick.png")
+COLOR = rgb(255, 128, 0)
 ```
 
-### 4) Control Flow
-Use Python control flow; it maps to Scratch control blocks:
+Scalars are inlined as literals. Lists are stored as list contents in the
+project (no blocks), shared on the stage. Nested data (lists of tuples) can be
+used by other constants at compile time but not at runtime.
 
-- `if / else` → `control_if`, `control_if_else`
-- `for i in range(n)` → `control_repeat`
-- `for i in range(start, stop, step)` → `control_repeat_until` + increment
-- `while True:` → `control_forever`
-- `while condition:` → `control_repeat_until (not condition)`
+A list assigned once at the top of a sprite and never modified is also stored
+as data. `declare(score=0, names=["a"])` sets the stored value of variables
+and lists without generating blocks.
 
-### 5) Variables & Lists
-Assignments create Scratch variables. List literals create Scratch lists:
+## Modules
 
-```python
-score = 0
-items = ["a", "b", "c"]
-items.append("d")
-items[1] = "z"
-```
+`import engine`, `from engine import *` and `from .lib import thing` load
+other `.py` files (relative to the importing file, then the project root and
+`lib/`). Imported modules may contain functions, `UPPER_CASE` constants and
+`with sprite` blocks. Functions are compiled into each sprite that uses them.
+`math`, `random`, `typing` and `scratch` imports are ignored.
 
-List support:
-- `append`, `insert`, `pop`, `clear`
-- `len(list)`
-- `list[index]` for reading
+## Blocks
 
-**Global vs local scope**
-- Variables/lists created on the **Stage** are treated as **global** and can be
-  used from any sprite.
-- Variables/lists created inside a **sprite** are **local** to that sprite and
-  its clones.
-- Global names **do not shadow** local ones; avoid reusing a global name for a
-  local variable/list.
+See [BLOCK_REFERENCE.md](BLOCK_REFERENCE.md). `print(a, b)` is *say* with
+the arguments joined by spaces. Menus (`go_to("mouse")`, `touching("edge")`,
+`key_pressed("space")`) take string literals; costume/backdrop/sound menus
+also accept expressions. `pen_set_color` takes `"#rrggbb"` or a number
+(`0xRRGGBB`, or `0xAARRGGBB` for transparency).
 
-**List typing is inferred** when a list literal or list operation is seen. If
-you read/write `list[index]` inside a custom block, initialize the list in the
-sprite block before the custom block definition (e.g., `items = []`), or avoid
-subscripts in custom blocks.
+## Writing fast code
 
-### 6) Math & Operators
-- `+ - * / %` map to Scratch operators
-- `//` maps to `floor(a / b)`
-- `abs(x)`, `round(x)`, `int(x)` map to Scratch math ops
-- `math.sin/cos/tan/asin/acos/atan/sqrt/log/log10/exp` map to `operator_mathop`
-- `random.randint(a, b)` maps to `operator_random`
-
-**No imports:** call `random.randint(...)` or `math.sin(...)` directly without
-`import random` or `import math`. The compiler recognizes these names by AST.
-
-### 7) Pen
-Pen blocks are fully supported and auto‑enable the `pen` extension:
-
-- `pen_down()`, `pen_up()`, `pen_clear()`, `pen_stamp()`
-- `pen_set_color("#ff0000")`
-- `pen_change_color("color", 10)`
-- `pen_set_color_param("brightness", 50)`
-- `pen_change_size(1)`, `pen_set_size(4)`
-
-For `pen_change_color` / `pen_set_color_param`, the first argument is a dropdown
-value. Accepted values (case‑insensitive): `color`, `saturation`, `brightness`,
-`transparency`.
-
-### 8) Motion / Looks / Sound / Sensing / Data
-The compiler exposes block‑style functions (see `scratchpy.py` stubs). Examples:
-
-```python
-move(10)
-turn_right(15)
-point_in_direction(90)
-
-say("hi")
-change_size(10)
-
-play_sound("meow")
-
-if touching("edge"):
-    bounce_on_edge()
-
-broadcast("start")
-```
-
-### 9) Dropdown (Menu) Inputs
-Scratch dropdowns are encoded as **menu shadow blocks**. For any function that
-maps to a dropdown, pass a **constant string**. The compiler will convert
-common shorthands to Scratch’s internal menu values.
-
-Examples:
-
-```python
-create_clone_of("myself")     # -> _myself_
-go_to("mouse")                # -> _mouse_
-go_to("random")               # -> _random_
-point_towards("mouse pointer")
-touching("edge")              # -> _edge_
-distance_to("mouse")
-key_pressed("left")           # -> "left arrow"
-key_pressed("right")
-key_pressed("up")
-key_pressed("down")
-key_pressed("space")
-key_pressed("any")
-```
-
-If a menu input is not a constant string, the compiler now errors instead of
-emitting a broken block.
-
-## Round‑Trip Behavior
-
-The compiler embeds the original source in `project.meta.pythonSource`.
-The decompiler returns that source verbatim when present, enabling exact
-round‑trip matching for tests.
-
-For the full list of available block-style functions, see `scratchpy.py`.
-To extend block support, update `STATEMENT_CALLS` and `REPORTER_CALLS` in `compiler/sb3_compiler.py`.
-
-### Comments
-Comments are preserved in two ways:
-- Embedded source (`meta.pythonSource`) for exact round‑trip.
-- Scratch comment blocks attached to the nearest following block (or floating if no block).
-
-If you want semantic decompilation, remove `pythonSource` from the SB3 or use
-custom tooling to ignore it.
-
-## Troubleshooting (Common Errors)
-
-- `ImportFrom not supported`: remove all `import` statements.
-- `Subscript only supported for lists`: make sure the list is initialized (e.g., `items = []`)
-  before using `items[index]`. Use list helper functions if needed.
-- Cross‑sprite variables not updating: define shared variables/lists on the Stage,
-  then read/write them from sprites (global scope).
-- Custom blocks compile before other scripts: if a custom block needs list subscripts,
-  initialize that list in the sprite block *before* the `@custom_block` definition.
-- Menu input requires a constant: dropdowns (clone, key, go to, etc.) must be
-  passed as constant strings; use the shorthands in the menu section.
-- `random`/`math` usage: call `random.randint(...)` or `math.sin(...)` directly without imports.
-
-## Explicit Limitations
-
-These are **not supported** by design (Scratch can’t represent them):
-
-- File/network I/O, OS calls, subprocesses
-- Imports (even `from scratchpy import *` in compiled files)
-- Exceptions (`try/except`), generators, async, threads
-- Classes, inheritance, metaclasses
-- Recursion and return values from user‑defined functions
-- Dynamic broadcast names / dynamic costume menus
-- Arbitrary external Python libraries
-
-If your code stays within the Scratch‑mappable subset above, it should compile
-and run inside Scratch/TurboWarp.
+* Keep per-frame work in functions so it runs without screen refresh.
+* Put lookup tables and textures in `UPPER_CASE` constants (zero blocks).
+* `math.floor` over `int()`, `sind` over `math.sin`, `x += 1` (one block).
+* Measure with `scratchpy bench` and `scratchpy stats`.

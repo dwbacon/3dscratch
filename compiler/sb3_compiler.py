@@ -286,6 +286,7 @@ class SB3Compiler:
         self.program_stores: Counter = Counter()
         self.global_names: Set[str] = set()
         self.data_list_names: Set[str] = set()
+        self.compile_time_only: Set[str] = set()
         self.stats: Dict[str, Any] = {}
         self._current_unit = None
         self._unit_block_counts: Dict[str, int] = {}
@@ -586,7 +587,11 @@ class SB3Compiler:
                 raise self.error(f"module-level {name} must be a compile-time constant", node)
             if isinstance(v, (list, tuple)):
                 if not ConstEvaluator.is_flat_list(v):
-                    raise self.error(f"{name}: constant lists may only contain numbers and strings", node)
+                    # Nested data (e.g. tables of tuples) is usable by other constants at
+                    # compile time but can't exist at runtime: Scratch lists are flat.
+                    self.consteval.constants[name] = v
+                    self.compile_time_only.add(name)
+                    continue
                 self.const_lists[name] = [scratch_value(x) for x in v]
                 self.consteval.constants[name] = list(v)
             elif ConstEvaluator.is_scalar(v):
@@ -782,6 +787,9 @@ class SB3Compiler:
             return (1, self.num(node.value))
 
         if isinstance(node, ast.Name):
+            if node.id in self.compile_time_only and node.id not in self.proc_arg_types:
+                raise self.error(f"{node.id} holds nested data, which only exists at compile time; "
+                                 "derive flat lists from it (e.g. XS = [p[0] for p in {node.id}])", node)
             if node.id in self.proc_arg_types:
                 arg_type = self.proc_arg_types[node.id]
                 opcode = "argument_reporter_boolean" if arg_type == "boolean" else "argument_reporter_string_number"

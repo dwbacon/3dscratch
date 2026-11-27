@@ -1,263 +1,586 @@
-"""COURIER: a first-person 3D city, rendered entirely with Scratch's pen.
+"""OPEN CITY: a third-person open-world city, drawn entirely with Scratch's pen.
 
 Build:   scratchpy build games/city3d/city.py
-Play:    scratchpy preview games/city3d/city.py      (or load city.sb3 in TurboWarp)
-Test:    scratchpy run games/city3d/city.py --frames 90 --full --png city.png
+Play:    scratchpy preview games/city3d/city.py      (or load the .sb3 in TurboWarp)
+Test:    scratchpy run games/city3d/city.py --frames 120 --full --png city.png
 
-How to play
-  A customer (green dot on the minimap) is waiting somewhere in town.
-  Get to them before the clock runs out: each delivery adds time.
-  Getting hit by traffic costs 5 seconds.
-  Arrows / WASD: walk and turn.  Shift: run.  Space: restart after game over.
-  Until you press a key, the camera tours the city on autopilot.
+Controls
+  On foot:   W/S or Up/Down move, A/D sidestep, Left/Right turn, Shift run,
+             Space punch, E get into the nearest car
+  Driving:   W/Up accelerate, S/Down brake and reverse, A/D or Left/Right steer,
+             E get out
+  R          get back up after blacking out
+Jobs: drive or walk to the green beacon for cash. Pedestrians you hit will
+fight back; cash drops where they fall.
 """
 
 from world import *
 from engine import *
 
-CUSTOMER = 5            # sprite type used for the customer
-START_TIME = 60
+N_CARS = 18
+N_PEDS = 22
 
 
-def spawn(x, y, kind, vx, vy):
+def spawn(kind, x, y, h, c1, c2, c3):
     obj_x.append(x)
     obj_y.append(y)
-    obj_t.append(kind)
-    obj_vx.append(vx)
-    obj_vy.append(vy)
+    obj_z.append(ELEV[math.floor(y) * W + math.floor(x)])
+    obj_h.append(h)
+    obj_k.append(kind)
+    obj_c1.append(c1)
+    obj_c2.append(c2)
+    obj_c3.append(c3)
+    obj_anim.append(0)
+    obj_spd.append(0)
+    obj_state.append(0)
+    obj_hp.append(3)
+    obj_t.append(0)
+    return len(obj_x) - 1
 
 
-def spawn_world():
-    obj_x.clear()
-    obj_y.clear()
-    obj_t.clear()
-    obj_vx.clear()
-    obj_vy.clear()
-    spawn(0, 0, CUSTOMER, 0, 0)          # object 0 is always the customer
-    for k in range(MAP_W // BLOCK):
-        for j in range(MAP_W // BLOCK):
-            if (k * 3 + j * 5) % 4 == 0:
-                spawn(k * BLOCK + 2.3, j * BLOCK + 4.5, 0, 0, 0)       # tree
-            if (k + j) % 3 == 1:
-                spawn(j * BLOCK + 5.5, k * BLOCK + 2.25, 1, 0, 0)      # street lamp
-    for k in range(MAP_W // BLOCK):
-        # two lanes of traffic on every avenue
-        spawn(k * BLOCK + 0.5, 4 + k * 5, 2 + k % 3, 0, 0.06 + (k % 3) * 0.015)
-        spawn(k * BLOCK + 1.5, 30 - k * 3, 2 + (k + 1) % 3, 0, -0.05 - (k % 2) * 0.02)
-        spawn(6 + k * 7, k * BLOCK + 1.5, 2 + (k + 2) % 3, 0.07, 0)
-    for k in range(6):
-        spawn(k * BLOCK + 2.5, 20.5 + k, 5, 0, 0.015)          # pedestrians
-        spawn(15 + k * 3, k * BLOCK + 7.5, 5, -0.012, 0)
+def cell_kind(x, y):
+    if x < 0 or y < 0 or x >= W or y >= W:
+        return -1
+    return KIND[math.floor(y) * W + math.floor(x)]
 
 
-def walkable(x, y):
-    if x < 0.2 or y < 0.2 or x > MAP_W - 0.2 or y > MAP_W - 0.2:
-        return 0
-    return 1 if HEIGHT[math.floor(y) * MAP_W + math.floor(x)] == 0 else 0
+def blocked(x, y, z):
+    if x < 1 or y < 1 or x > W - 1 or y > W - 1:
+        return 1
+    cell = math.floor(y) * W + math.floor(x)
+    if BUILD[cell] > 0 or abs(ELEV[cell] - z) > 0.7:
+        return 1
+    return 0
 
 
-def move_objects():
-    for i in range(1, len(obj_x)):
-        nx = obj_x[i] + obj_vx[i]
-        ny = obj_y[i] + obj_vy[i]
-        if nx < 0.3 or ny < 0.3 or nx > MAP_W - 2.3 or ny > MAP_W - 2.3:
-            # wrap traffic around the map edge
-            if obj_t[i] >= 2 and obj_t[i] <= 4:
-                if nx < 0.3:
-                    nx = MAP_W - 2.4
-                elif nx > MAP_W - 2.3:
-                    nx = 0.4
-                if ny < 0.3:
-                    ny = MAP_W - 2.4
-                elif ny > MAP_W - 2.3:
-                    ny = 0.4
-                obj_x[i] = nx
-                obj_y[i] = ny
-            else:
-                obj_vx[i] = -obj_vx[i]
-                obj_vy[i] = -obj_vy[i]
-        elif walkable(nx, ny):
-            obj_x[i] = nx
-            obj_y[i] = ny
+def ground_z(x, y):
+    return ELEV[math.floor(y) * W + math.floor(x)]
+
+
+def random_lane():
+    """A random point on a city road lane; sets lane_x, lane_y, lane_h."""
+    global lane_x, lane_y, lane_h
+    road = CITY0 + random.randint(0, 5) * BLOCK
+    along = CITY0 + 2 + random.randint(0, 44) + 0.5
+    if random.randint(0, 1) == 0:
+        if random.randint(0, 1) == 0:
+            lane_x, lane_y, lane_h = along, road + 1.5, 0
         else:
-            obj_vx[i] = -obj_vx[i]
-            obj_vy[i] = -obj_vy[i]
-
-
-def try_move(dist):
-    global px, py
-    nx = px + dir_x * dist
-    ny = py + dir_y * dist
-    # slide along walls: try each axis separately
-    if walkable(nx + 0.2 * (1 if dir_x > 0 else -1), py):
-        px = nx
-    if walkable(px, ny + 0.2 * (1 if dir_y > 0 else -1)):
-        py = ny
-
-
-def autopilot():
-    """Drive down the street; at intersections sometimes turn; avoid walls."""
-    global angle, turn_frames, turn_target
-    if turn_frames > 0:
-        angle += (turn_target - angle) / turn_frames
-        turn_frames -= 1
-        return
-    ahead = walkable(px + dir_x * 1.5, py + dir_y * 1.5)
-    at_cross = px % BLOCK < 2 and py % BLOCK < 2
-    if ahead == 0 or (at_cross and random.randint(1, 45) == 1):
-        turn_target = angle + (90 if random.randint(0, 1) == 1 else -90)
-        if walkable(px + cosd(turn_target) * 1.5, py + sind(turn_target) * 1.5) == 0:
-            turn_target = angle + 180
-        turn_frames = 14
+            lane_x, lane_y, lane_h = along, road + 0.5, 180
     else:
-        try_move(0.1)
+        if random.randint(0, 1) == 0:
+            lane_x, lane_y, lane_h = road + 0.5, along, 90
+        else:
+            lane_x, lane_y, lane_h = road + 1.5, along, 270
 
 
-def handle_input():
-    global angle, autopilot_on
-    speed = 0.15 if key_pressed("shift") else 0.085
-    if key_pressed("up arrow") or key_pressed("w"):
-        autopilot_on = 0
-        try_move(speed)
-    if key_pressed("down arrow") or key_pressed("s"):
-        autopilot_on = 0
-        try_move(-speed * 0.6)
-    if key_pressed("left arrow") or key_pressed("a"):
-        autopilot_on = 0
-        angle -= 4
-    if key_pressed("right arrow") or key_pressed("d"):
-        autopilot_on = 0
-        angle += 4
+def random_sidewalk():
+    """A random sidewalk point at least 10 units from the hero; sets walk_x, walk_y."""
+    global walk_x, walk_y
+    tries = 0
+    while tries < 60:
+        tries += 1
+        walk_x = random.randint(CITY0, CITY1 - 1) + 0.5
+        walk_y = random.randint(CITY0, CITY1 - 1) + 0.5
+        if cell_kind(walk_x, walk_y) == WALK and abs(walk_x - hero_x) + abs(walk_y - hero_y) > 10:
+            return
+
+
+def spawn_ped():
+    random_sidewalk()
+    if random.randint(0, 1) == 0:
+        i = spawn(K_PED, walk_x, walk_y, random.randint(0, 3) * 90, 9, 19, 12)
+    else:
+        i = spawn(K_PED, walk_x, walk_y, random.randint(0, 3) * 90, 10, 7, 13)
+    obj_hp[i] = 3
+
+
+def build_world():
+    global hero, beacon
+    hero = spawn(K_HERO, 49.5, 42.5, 0, 8, 7, 12)
+    beacon = spawn(K_BEACON, 0, 0, 0, 0, 0, 0)
+    # street lamps on block corners, trees in parks and on the meadows
+    for j in range(6):
+        for k in range(6):
+            bx = CITY0 + k * BLOCK
+            by = CITY0 + j * BLOCK
+            spawn(K_LAMP, bx + 2.2, by + 2.2, 0, 0, 0, 0)
+            spawn(K_LAMP, bx + 7.8, by + 7.8, 180, 0, 0, 0)
+            if BUILD[(by + 4) * W + bx + 4] == 0:
+                spawn(K_TREE, bx + 4.2, by + 4.3, 0, 0, 0, 0)
+                spawn(K_TREE, bx + 5.6, by + 5.2, 0, 0, 0, 0)
+    for k in range(40):
+        tx = random.randint(4, W - 5) + 0.5
+        ty = random.randint(4, W - 5) + 0.5
+        if cell_kind(tx, ty) == GRASS and ground_z(tx, ty) < 6:
+            spawn(K_TREE, tx, ty, 0, 0, 0, 0)
+    for k in range(N_CARS):
+        random_lane()
+        i = spawn(K_CAR, lane_x, lane_y, lane_h, k % 3, 3, 3)
+        obj_spd[i] = 0.08
+    for k in range(N_PEDS):
+        spawn_ped()
 
 
 def new_job():
-    """Put the customer on a random sidewalk 10-24 units away."""
-    global target_x, target_y, job_dist
+    global job_x, job_y, job_reward
     tries = 0
-    while tries < 200:
+    d = 0
+    while tries < 80:
         tries += 1
-        cx = random.randint(1, MAP_W - 3)
-        cy = random.randint(1, MAP_W - 3)
-        if HEIGHT[cy * MAP_W + cx] == 0 and (cx % BLOCK == 2 or cy % BLOCK == 2):
-            d = abs(cx - px) + abs(cy - py)
-            if d > 10 and d < 24:
-                break
-    target_x = cx + 0.5
-    target_y = cy + 0.5
-    job_dist = d
-    obj_x[0] = target_x
-    obj_y[0] = target_y
+        random_lane()
+        d = abs(lane_x - hero_x) + abs(lane_y - hero_y)
+        if d > 14 and d < 40:
+            break
+    job_x = lane_x
+    job_y = lane_y
+    job_reward = 40 + round(d * 2)
+    obj_x[beacon] = job_x
+    obj_y[beacon] = job_y
+    obj_z[beacon] = ground_z(job_x, job_y)
 
 
-def reset_game():
-    global px, py, angle, score, time_left, hit_cooldown, state
-    px = 25
-    py = 25.5
-    angle = 0
-    score = 0
-    time_left = START_TIME
-    hit_cooldown = 0
-    state = "play"
-    new_job()
+def kill_ped(i):
+    """Knocked out: the pedestrian drops cash and a new one appears elsewhere."""
+    global respawn_peds
+    obj_k[i] = K_CASH
+    obj_h[i] = random.randint(0, 359)
+    obj_state[i] = 0
+    respawn_peds += 1
 
 
-def update_game(dt):
-    global score, time_left, hit_cooldown, state, px, py, flash
-    if state != "play":
-        return
-    time_left -= dt
-    if time_left <= 0:
-        time_left = 0
-        state = "over"
-        return
-    # delivery
-    if abs(px - target_x) < 0.8 and abs(py - target_y) < 0.8:
-        score += 1
-        time_left += 8 + job_dist * 0.6
-        flash = 10
-        new_job()
-    # traffic
-    if hit_cooldown > 0:
-        hit_cooldown -= dt
+# --- hero on foot ---------------------------------------------------------------------
+
+def update_on_foot(dt):
+    global hero_x, hero_y, hero_z, hero_angle, punch_t, walk_phase
+    turn = 0
+    if key_pressed("left arrow"):
+        turn -= 1
+    if key_pressed("right arrow"):
+        turn += 1
+    hero_angle += turn * 4.5
+    fwd = 0
+    if key_pressed("w") or key_pressed("up arrow"):
+        fwd += 1
+    if key_pressed("s") or key_pressed("down arrow"):
+        fwd -= 1
+    side = 0
+    if key_pressed("d"):
+        side += 1
+    if key_pressed("a"):
+        side -= 1
+    speed = 0.14 if key_pressed("shift") else 0.08
+    fx = cosd(hero_angle)
+    fy = sind(hero_angle)
+    mx = (fx * fwd - fy * side * 0.85) * speed
+    my = (fy * fwd + fx * side * 0.85) * speed
+    if fwd != 0 or side != 0:
+        if blocked(hero_x + mx + 0.2 * (1 if mx > 0 else -1), hero_y, hero_z) == 0:
+            hero_x += mx
+        if blocked(hero_x, hero_y + my + 0.2 * (1 if my > 0 else -1), hero_z) == 0:
+            hero_y += my
+        walk_phase += 24 if speed > 0.1 else 16
     else:
-        for i in range(1, len(obj_x)):
-            if obj_t[i] >= 2 and obj_t[i] <= 4:
-                if abs(obj_x[i] - px) < 0.45 and abs(obj_y[i] - py) < 0.45:
-                    time_left -= 5
-                    hit_cooldown = 1.5
-                    flash = -10
-                    # knocked back along the car's direction
-                    if walkable(px + obj_vx[i] * 12, py + obj_vy[i] * 12):
-                        px += obj_vx[i] * 12
-                        py += obj_vy[i] * 12
+        walk_phase = 0
+    hero_z += (ground_z(hero_x, hero_y) - hero_z) * 0.4
+    obj_x[hero] = hero_x
+    obj_y[hero] = hero_y
+    obj_z[hero] = hero_z
+    obj_h[hero] = hero_angle
+    obj_anim[hero] = sind(walk_phase)
+    if punch_t > 0:
+        punch_t -= dt
+    elif key_pressed("space"):
+        punch_t = 0.45
+        obj_anim[hero] = 1.6
+        for i in range(len(obj_x)):
+            if obj_k[i] == K_PED:
+                rx = obj_x[i] - hero_x
+                ry = obj_y[i] - hero_y
+                if rx * rx + ry * ry < 0.8 and rx * fx + ry * fy > 0.1:
+                    obj_hp[i] -= 1
+                    obj_state[i] = 1
+                    obj_x[i] += fx * 0.25
+                    obj_y[i] += fy * 0.25
+                    if obj_hp[i] <= 0:
+                        kill_ped(i)
+
+
+def nearest_car(max_d):
+    best = -1
+    best_d = max_d * max_d
+    for i in range(len(obj_x)):
+        if obj_k[i] == K_CAR:
+            rx = obj_x[i] - hero_x
+            ry = obj_y[i] - hero_y
+            if rx * rx + ry * ry < best_d:
+                best_d = rx * rx + ry * ry
+                best = i
+    return best
+
+
+def enter_or_exit():
+    global driving, car, hero_x, hero_y, hero_angle
+    if driving == 0:
+        i = nearest_car(1.7)
+        if i < 0:
+            return
+        if obj_state[i] == 0:
+            # the driver gets pulled out, and isn't happy about it
+            j = spawn(K_PED, obj_x[i] - sind(obj_h[i]) * 0.9, obj_y[i] + cosd(obj_h[i]) * 0.9, obj_h[i] + 90, 10, 7, 13)
+            obj_state[j] = 1
+        driving = 1
+        car = i
+        obj_state[i] = 2
+        obj_spd[i] = 0
+        obj_k[hero] = -1
+        hero_angle = obj_h[i]
+    else:
+        side = 1
+        if blocked(obj_x[car] - sind(obj_h[car]), obj_y[car] + cosd(obj_h[car]), obj_z[car]):
+            side = -1
+        hero_x = obj_x[car] - sind(obj_h[car]) * side
+        hero_y = obj_y[car] + cosd(obj_h[car]) * side
+        obj_state[car] = 1
+        obj_spd[car] = 0
+        obj_k[hero] = K_HERO
+        driving = 0
+
+
+# --- driving ----------------------------------------------------------------------------
+
+def update_driving():
+    global hero_x, hero_y, hero_z, hero_angle, flash
+    i = car
+    throttle = 0
+    if key_pressed("w") or key_pressed("up arrow"):
+        throttle += 1
+    if key_pressed("s") or key_pressed("down arrow"):
+        throttle -= 1
+    steer = 0
+    if key_pressed("a") or key_pressed("left arrow"):
+        steer -= 1
+    if key_pressed("d") or key_pressed("right arrow"):
+        steer += 1
+    spd = obj_spd[i]
+    if throttle > 0:
+        spd += 0.009 if spd >= 0 else 0.02
+    elif throttle < 0:
+        spd -= 0.016 if spd > 0 else 0.006
+    else:
+        spd *= 0.975
+    spd = max(-0.14, min(0.55, spd))
+    obj_h[i] += steer * spd * 13
+    fx = cosd(obj_h[i])
+    fy = sind(obj_h[i])
+    nx = obj_x[i] + fx * spd
+    ny = obj_y[i] + fy * spd
+    reach = 0.95 if spd >= 0 else -0.95
+    hit_wall = blocked(nx + fx * reach, ny + fy * reach, obj_z[i])
+    hit_wall += blocked(nx + fx * reach - fy * 0.4, ny + fy * reach + fx * 0.4, obj_z[i])
+    hit_wall += blocked(nx + fx * reach + fy * 0.4, ny + fy * reach - fx * 0.4, obj_z[i])
+    if hit_wall > 0:
+        if abs(spd) > 0.2:
+            flash = -6
+        spd = -spd * 0.3
+    else:
+        obj_x[i] = nx
+        obj_y[i] = ny
+    obj_z[i] += (ground_z(obj_x[i], obj_y[i]) - obj_z[i]) * 0.5
+    obj_spd[i] = spd
+    # people and other cars in the way
+    for j in range(len(obj_x)):
+        if j != i:
+            rx = obj_x[j] - obj_x[i]
+            ry = obj_y[j] - obj_y[i]
+            dist = rx * rx + ry * ry
+            if obj_k[j] == K_PED and dist < 0.6 and abs(spd) > 0.07:
+                kill_ped(j)
+                flash = -4
+            elif obj_k[j] == K_CAR and dist < 1.3 and (rx * fx + ry * fy) * spd > 0:
+                spd = -spd * 0.3
+                obj_spd[i] = spd
+                obj_spd[j] = 0
+                flash = -6
+    hero_x = obj_x[i]
+    hero_y = obj_y[i]
+    hero_z = obj_z[i]
+    hero_angle = obj_h[i]
+
+
+# --- traffic -------------------------------------------------------------------------------
+
+def lane_turn(i, crossing, h):
+    """At an intersection lane point, maybe turn onto the cross street."""
+    if random.randint(1, 100) > 30:
+        return
+    x = obj_x[i]
+    y = obj_y[i]
+    if cell_kind(x + cosd(h) * 2.5, y + sind(h) * 2.5) != ROAD:
+        return
+    obj_h[i] = h
+    if h == 0 or h == 180:
+        obj_y[i] = y - (y - CITY0) % BLOCK + crossing
+    else:
+        obj_x[i] = x - (x - CITY0) % BLOCK + crossing
+
+
+def update_traffic():
+    for i in range(len(obj_x)):
+        if obj_k[i] == K_CAR and obj_state[i] == 0:
+            h = obj_h[i]
+            fx = cosd(h)
+            fy = sind(h)
+            # brake for anyone or anything in our lane ahead
+            go = 1
+            for j in range(len(obj_x)):
+                if j != i and obj_k[j] >= K_HERO and obj_k[j] <= K_CAR:
+                    rx = obj_x[j] - obj_x[i]
+                    ry = obj_y[j] - obj_y[i]
+                    ahead = rx * fx + ry * fy
+                    if ahead > 0 and ahead < 2.1 and abs(-rx * fy + ry * fx) < 0.7:
+                        go = 0
+            obj_spd[i] += ((0.075 if go == 1 else 0) - obj_spd[i]) * 0.3
+            s = obj_spd[i]
+            if h == 0 or h == 180:
+                a0 = (obj_x[i] - CITY0) % BLOCK
+            else:
+                a0 = (obj_y[i] - CITY0) % BLOCK
+            obj_x[i] += fx * s
+            obj_y[i] += fy * s
+            obj_z[i] += (ground_z(obj_x[i], obj_y[i]) - obj_z[i]) * 0.5
+            if h == 0 or h == 180:
+                a1 = (obj_x[i] - CITY0) % BLOCK
+            else:
+                a1 = (obj_y[i] - CITY0) % BLOCK
+            # lane points inside an intersection sit 0.5 and 1.5 into the cross street
+            if h == 0:
+                if a0 < 0.5 and a1 >= 0.5:
+                    lane_turn(i, 0.5, 90)
+                elif a0 < 1.5 and a1 >= 1.5:
+                    lane_turn(i, 1.5, 270)
+            elif h == 180:
+                if a0 > 1.5 and a1 <= 1.5:
+                    lane_turn(i, 1.5, 270)
+                elif a0 > 0.5 and a1 <= 0.5:
+                    lane_turn(i, 0.5, 90)
+            elif h == 90:
+                if a0 < 0.5 and a1 >= 0.5:
+                    lane_turn(i, 0.5, 180)
+                elif a0 < 1.5 and a1 >= 1.5:
+                    lane_turn(i, 1.5, 0)
+            else:
+                if a0 > 1.5 and a1 <= 1.5:
+                    lane_turn(i, 1.5, 0)
+                elif a0 > 0.5 and a1 <= 0.5:
+                    lane_turn(i, 0.5, 180)
+            # end of the road: U-turn into the other lane
+            h = obj_h[i]
+            if cell_kind(obj_x[i] + cosd(h) * 1.2, obj_y[i] + sind(h) * 1.2) != ROAD:
+                obj_h[i] = (h + 180) % 360
+                if h == 0:
+                    obj_y[i] -= 1
+                elif h == 180:
+                    obj_y[i] += 1
+                elif h == 90:
+                    obj_x[i] += 1
+                else:
+                    obj_x[i] -= 1
+
+
+# --- pedestrians -------------------------------------------------------------------------
+
+def update_peds(dt):
+    global hero_hp, flash
+    for i in range(len(obj_x)):
+        if obj_k[i] == K_PED:
+            state = obj_state[i]
+            rx = hero_x - obj_x[i]
+            ry = hero_y - obj_y[i]
+            dist = math.sqrt(rx * rx + ry * ry) + 0.0001
+            if obj_t[i] > 0:
+                obj_t[i] -= dt
+            if state == 1 and driving == 0 and dist < 14:
+                # fight back: run at the hero and swing
+                obj_h[i] = atan2d(ry, rx)
+                if dist > 0.55:
+                    nx = obj_x[i] + rx / dist * 0.06
+                    ny = obj_y[i] + ry / dist * 0.06
+                    if blocked(nx, ny, obj_z[i]) == 0:
+                        obj_x[i] = nx
+                        obj_y[i] = ny
+                    obj_anim[i] = sind(timer() * 900 + i * 40)
+                elif obj_t[i] <= 0:
+                    obj_t[i] = 0.9
+                    obj_anim[i] = -1.6
+                    hero_hp -= 7
+                    flash = -6
+            elif state == 1:
+                obj_state[i] = 2
+                obj_t[i] = 3
+            elif state == 2:
+                if obj_t[i] <= 0:
+                    obj_state[i] = 0
+                obj_h[i] = atan2d(-ry, -rx)
+                nx = obj_x[i] - rx / dist * 0.07
+                ny = obj_y[i] - ry / dist * 0.07
+                if blocked(nx, ny, obj_z[i]) == 0:
+                    obj_x[i] = nx
+                    obj_y[i] = ny
+                obj_anim[i] = sind(timer() * 1100 + i * 40)
+            else:
+                # stroll along the sidewalk, turning at corners
+                h = obj_h[i]
+                nx = obj_x[i] + cosd(h) * 0.022
+                ny = obj_y[i] + sind(h) * 0.022
+                if cell_kind(nx + cosd(h) * 0.3, ny + sind(h) * 0.3) != WALK:
+                    obj_h[i] = (h + random.randint(1, 3) * 90) % 360
+                else:
+                    obj_x[i] = nx
+                    obj_y[i] = ny
+                obj_anim[i] = sind(timer() * 500 + i * 40)
+            obj_z[i] += (ground_z(obj_x[i], obj_y[i]) - obj_z[i]) * 0.4
+
+
+def collect_cash():
+    global cash, respawn_peds
+    for i in range(len(obj_x)):
+        if obj_k[i] == K_CASH:
+            rx = obj_x[i] - hero_x
+            ry = obj_y[i] - hero_y
+            if rx * rx + ry * ry < 0.9:
+                cash += 25
+                obj_k[i] = -2
+    while respawn_peds > 0:
+        respawn_peds -= 1
+        spawn_ped()
+
+
+def update_camera_rig():
+    global cam_x, cam_y, cam_z, cam_angle, horizon
+    cam_angle += ((hero_angle - cam_angle + 540) % 360 - 180) * 0.3
+    back = 3.4 if driving == 1 else 2.2
+    cam_z = hero_z + (1.45 if driving == 1 else 0.95)
+    horizon = 26 if driving == 1 else 22
+    # pull the camera in if a building is behind us
+    for k in range(6):
+        cx = hero_x - cosd(cam_angle) * back
+        cy = hero_y - sind(cam_angle) * back
+        if TOP[max(0, min(W - 1, math.floor(cy))) * W + max(0, min(W - 1, math.floor(cx)))] > cam_z - 0.15:
+            back -= 0.35
+    cam_x = hero_x - cosd(cam_angle) * back
+    cam_y = hero_y - sind(cam_angle) * back
 
 
 with stage():
     pass
 
 
-with sprite("Camera", visible=False):
+with sprite("Camera", costumes=[("canvas", "assets/canvas.svg", 800, 600)], visible=False):
     @when_flag_clicked
     def main():
-        global autopilot_on, frames, turn_frames, turn_target, hud, flash
-        autopilot_on = 1
-        turn_frames = 0
-        turn_target = 0
-        frames = 0
-        flash = 0
-        zbuf = [0] * COLS
-        order = []
-        depth = []
+        global hero_x, hero_y, hero_z, hero_angle, hero_hp, cash, jobs, driving, car, flash, punch_t
+        global walk_phase, respawn_peds, cam_angle, hud, frames, e_was_down
         obj_x = []
         obj_y = []
+        obj_z = []
+        obj_h = []
+        obj_k = []
+        obj_c1 = []
+        obj_c2 = []
+        obj_c3 = []
+        obj_anim = []
+        obj_spd = []
+        obj_state = []
+        obj_hp = []
         obj_t = []
-        obj_vx = []
-        obj_vy = []
-        spawn_world()
-        reset_game()
-        state = "attract"
+        order = []
+        depth = []
+        hits = []
+        hit_b = []
+        hit_f = []
+        hit_l = []
+        zbuf = [0] * COLS
+        ray_dx = [0] * COLS
+        ray_dy = [0] * COLS
+        hero_x = 49.5
+        hero_y = 42.5
+        hero_z = ground_z(hero_x, hero_y)
+        hero_angle = 0
+        cam_angle = 0
+        hero_hp = 100
+        cash = 0
+        jobs = 0
+        driving = 0
+        car = -1
+        flash = 0
+        punch_t = 0
+        walk_phase = 0
+        respawn_peds = 0
+        e_was_down = 0
+        frames = 0
+        build_world()
+        new_job()
         hide()
         reset_timer()
-        last = 0
-        fps_last = 0
+        last = timer()
         fps = 30
+        fps_last = last
         while True:
             now = timer()
-            dt = now - last
+            dt = min(0.1, now - last)
             last = now
-            was_auto = autopilot_on
-            handle_input()
-            if autopilot_on == 1:
-                autopilot()
-            elif was_auto == 1:
-                reset_game()
-            if state == "over" and key_pressed("space"):
-                reset_game()
-            update_game(min(dt, 0.1))
-            move_objects()
-            render_frame(target_x, target_y)
+            if hero_hp > 0:
+                e_down = 1 if key_pressed("e") else 0
+                if e_down == 1 and e_was_down == 0:
+                    enter_or_exit()
+                e_was_down = e_down
+                if driving == 1:
+                    update_driving()
+                else:
+                    update_on_foot(dt)
+            elif key_pressed("r"):
+                hero_hp = 100
+                cash = cash // 2
+                if driving == 1:
+                    enter_or_exit()
+                hero_x = 49.5
+                hero_y = 42.5
+                obj_x[hero] = hero_x
+                obj_y[hero] = hero_y
+            update_traffic()
+            update_peds(dt)
+            collect_cash()
+            if abs(hero_x - job_x) < 1.6 and abs(hero_y - job_y) < 1.6:
+                cash += job_reward
+                jobs += 1
+                flash = 8
+                new_job()
+            update_camera_rig()
+            render_frame(job_x, job_y)
             if flash != 0:
-                # screen flash: green on delivery, red on a hit
-                fill_rect(-240, -180, 240, -172, 0x2ED573 if flash > 0 else 0xFF4757)
+                fill_rect(-240, -180, 240, -173, 0x2ED573 if flash > 0 else 0xFF4757)
                 flash += -1 if flash > 0 else 1
             frames += 1
-            if frames % 10 == 0:
-                fps = round(10 / (now - fps_last))
+            if frames % 15 == 0:
+                fps = round(15 / (now - fps_last))
                 fps_last = now
-            if state == "attract":
-                hud = f"COURIER  -  press an arrow key to play   ({fps} fps)"
-            elif state == "play":
-                hud = f"Deliveries: {score}   Time: {math.ceil(time_left)}s   Distance: {round(abs(target_x - px) + abs(target_y - py))}   ({fps} fps)"
+            if hero_hp <= 0:
+                hud = "You blacked out. Press R to get back up."
             else:
-                hud = f"Time's up! {score} deliveries. Press space to play again."
+                hud = f"${cash}   HP {hero_hp}   Jobs {jobs}   {fps} fps"
+                if driving == 1:
+                    hud = hud + f"   {round(abs(obj_spd[car]) * 220)} km/h   [E] get out"
+                elif nearest_car(1.7) >= 0:
+                    hud = hud + "   [E] get in"
 
 
 with sprite("HUD", x=-232, y=-176):
     @when_flag_clicked
     def show_hud():
-        set_effect("ghost", 100)     # invisible sprite, visible speech bubble
+        set_effect("ghost", 100)
         go_to_front()
-        wait(0.1)                    # let the Camera set `hud` first
+        wait(0.1)
         while True:
             say(of("hud", "Camera"))
-            wait(0.2)
+            wait(0.15)

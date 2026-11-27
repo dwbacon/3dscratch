@@ -15,7 +15,7 @@ from .errors import CompileError
 
 _ALLOWED_NODES = (
     ast.Expression, ast.Constant, ast.List, ast.Tuple, ast.BinOp, ast.UnaryOp, ast.BoolOp,
-    ast.Compare, ast.IfExp, ast.ListComp, ast.comprehension, ast.Name, ast.Load, ast.Store,
+    ast.Compare, ast.IfExp, ast.ListComp, ast.GeneratorExp, ast.comprehension, ast.Name, ast.Load, ast.Store,
     ast.Call, ast.Attribute, ast.keyword, ast.Subscript, ast.Slice,
     ast.Add, ast.Sub, ast.Mult, ast.Div, ast.FloorDiv, ast.Mod, ast.Pow, ast.USub, ast.UAdd,
     ast.Not, ast.And, ast.Or, ast.Eq, ast.NotEq, ast.Lt, ast.LtE, ast.Gt, ast.GtE, ast.In, ast.NotIn,
@@ -123,7 +123,9 @@ class ConstEvaluator:
         self._current_node = node
         try:
             code = compile(ast.fix_missing_locations(ast.Expression(body=node)), "<consteval>", "eval")
-            value = eval(code, {"__builtins__": {}}, namespace)  # noqa: S307 - validated AST, no builtins
+            # Names go in globals so nested comprehensions can see them (they get their own scope).
+            namespace["__builtins__"] = {}
+            value = eval(code, namespace)  # noqa: S307 - validated AST, no builtins
         except CompileError as e:
             raise e.attach(node)
         except Exception as e:  # e.g. ZeroDivisionError in a constant expression

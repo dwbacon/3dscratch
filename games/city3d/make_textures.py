@@ -163,33 +163,88 @@ def lamp():
     return t
 
 
-def car(color):
+def _wheels(t, xs, y0=26):
+    for wx in xs:
+        t.rect(wx, y0, wx + 6, 32, (22, 22, 24))
+        t.rect(wx + 2, y0 + 2, wx + 4, y0 + 4, (150, 150, 156))
+
+
+def car_side(color, facing_right=True):
     t = Tile()
     dark = tuple(v * 2 // 3 for v in color)
     light = tuple(min(255, v + 50) for v in color)
-    t.rect(2, 17, 30, 26, color)
-    t.rect(2, 17, 30, 18, light)
-    t.rect(8, 10, 24, 17, dark)
-    t.rect(10, 11, 15, 16, (160, 206, 236))
-    t.rect(17, 11, 22, 16, (140, 190, 226))
-    t.rect(2, 19, 4, 22, (255, 236, 160))   # headlight
-    t.rect(28, 19, 30, 22, (230, 40, 40))   # tail light
-    t.rect(2, 24, 30, 26, (40, 40, 44))     # bumper line
-    for wx in (6, 21):
-        t.rect(wx, 24, wx + 6, 30, (22, 22, 24))
-        t.rect(wx + 2, 26, wx + 4, 28, (150, 150, 156))
+    t.rect(1, 16, 31, 27, color)
+    t.rect(1, 16, 31, 17, light)
+    t.rect(7, 8, 24, 16, dark)
+    t.rect(9, 9, 15, 15, (160, 206, 236))
+    t.rect(17, 9, 22, 15, (140, 190, 226))
+    t.rect(1, 25, 31, 27, (40, 40, 44))
+    front, back = (29, 1) if facing_right else (1, 29)
+    t.rect(front, 18, front + 2, 21, (255, 236, 160))
+    t.rect(back, 18, back + 2, 21, (230, 40, 40))
+    _wheels(t, (4, 22))
     return t
 
 
-def person(shirt):
+def car_back(color):
     t = Tile()
-    t.rect(13, 2, 19, 9, (226, 182, 142))
-    t.rect(13, 2, 19, 4, (60, 40, 30))      # hair
+    dark = tuple(v * 2 // 3 for v in color)
+    t.rect(3, 14, 29, 28, color)
+    t.rect(6, 6, 26, 14, dark)
+    t.rect(8, 7, 24, 13, (120, 160, 190))     # rear window
+    t.rect(4, 17, 9, 21, (235, 40, 40))       # tail lights
+    t.rect(23, 17, 28, 21, (235, 40, 40))
+    t.rect(12, 22, 20, 25, (230, 230, 220))   # plate
+    t.rect(3, 26, 29, 28, (40, 40, 44))
+    _wheels(t, (3, 23), 27)
+    return t
+
+
+def car_front(color):
+    t = Tile()
+    dark = tuple(v * 2 // 3 for v in color)
+    t.rect(3, 14, 29, 28, color)
+    t.rect(6, 6, 26, 14, dark)
+    t.rect(8, 7, 24, 13, (170, 214, 240))     # windshield
+    t.rect(4, 17, 9, 21, (255, 244, 190))     # headlights
+    t.rect(23, 17, 28, 21, (255, 244, 190))
+    t.rect(11, 18, 21, 23, (60, 60, 66))      # grille
+    t.rect(3, 26, 29, 28, (40, 40, 44))
+    _wheels(t, (3, 23), 27)
+    return t
+
+
+def person(shirt, view, frame, hair=(60, 40, 30), pants=(42, 48, 86), skin=(226, 182, 142)):
+    """view: 0 back, 1 front, 2 right, 3 left; frame 0/1 = walk cycle"""
+    t = Tile()
+    t.rect(13, 2, 19, 9, hair if view == 0 else skin)
+    t.rect(13, 2, 19, 4, hair)
+    if view == 1:
+        t.rect(14, 5, 15, 6, (40, 30, 30))
+        t.rect(17, 5, 18, 6, (40, 30, 30))
+    if view == 2:
+        t.rect(13, 2, 15, 9, hair)
+    if view == 3:
+        t.rect(17, 2, 19, 9, hair)
     t.rect(11, 9, 21, 20, shirt)
-    t.rect(9, 10, 11, 19, shirt)
-    t.rect(21, 10, 23, 19, shirt)
-    t.rect(12, 20, 16, 32, (42, 48, 86))
-    t.rect(16, 20, 20, 32, (36, 42, 78))
+    swing = 2 if frame else -2
+    if view in (0, 1):
+        t.rect(9, 10 + (1 if frame else 0), 11, 19, shirt)
+        t.rect(21, 10 + (0 if frame else 1), 23, 19, shirt)
+        t.rect(12, 20, 16, 32 - (1 if frame else 0), pants)
+        t.rect(16, 20, 20, 32 - (0 if frame else 1), pants)
+    else:
+        t.rect(15 + swing, 10, 17 + swing, 19, shirt)
+        t.rect(13 + swing, 20, 17 + swing, 32, pants)
+        t.rect(15 - swing, 20, 19 - swing, 32, tuple(v * 4 // 5 for v in pants))
+    return t
+
+
+def cash():
+    t = Tile()
+    t.rect(8, 18, 24, 30, (46, 160, 70))
+    t.rect(9, 19, 23, 29, (90, 200, 110))
+    t.rect(14, 21, 18, 27, (30, 110, 50))
     return t
 
 
@@ -204,14 +259,31 @@ def sheet(tiles):
     return Image(w, T, data)
 
 
+def canvas_svg(path):
+    """A large transparent costume: Scratch fences sprites by costume size, so a
+    big empty costume lets the pen sprite move anywhere without being clamped."""
+    path.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1200" viewBox="0 0 1600 1200">'
+                    '<rect width="1600" height="1200" fill="none"/></svg>')
+
+
 def main():
     rng = random.Random(7)
     OUT.mkdir(exist_ok=True)
     walls = [brick(rng), glass(rng), concrete(rng), tower(rng), apartment(rng), shop(rng)]
-    sprites = [tree(), lamp(), car((200, 40, 40)), car((40, 90, 200)), car((230, 200, 40)), person((40, 160, 90))]
+    hero = (44, 120, 196)
+    sprites = [tree(), lamp(), cash()]
+    for shirt, hair, pants in ((hero, (40, 26, 20), (60, 64, 72)),
+                               ((40, 160, 90), (60, 40, 30), (42, 48, 86)),
+                               ((200, 60, 60), (200, 170, 90), (40, 40, 44))):
+        for view in range(4):
+            for frame in range(2):
+                sprites.append(person(shirt, view, frame, hair, pants))
+    for color in ((200, 40, 40), (40, 90, 200), (230, 200, 40)):
+        sprites += [car_back(color), car_front(color), car_side(color, True), car_side(color, False)]
     (OUT / "walls.png").write_bytes(encode_png(sheet(walls)))
     (OUT / "sprites.png").write_bytes(encode_png(sheet(sprites)))
-    print("wrote", OUT / "walls.png", "and", OUT / "sprites.png")
+    canvas_svg(OUT / "canvas.svg")
+    print(f"wrote {len(walls)} wall tiles and {len(sprites)} sprite tiles to {OUT}")
 
 
 if __name__ == "__main__":

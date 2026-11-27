@@ -276,6 +276,37 @@ class Lowerer:
                                            body=[_assign(tmp, v)], orelse=[]), expr))
             return pre, _name(tmp)
 
+        is_atan2 = (isinstance(expr, ast.Call) and len(expr.args) == 2 and not expr.keywords and (
+            (isinstance(expr.func, ast.Name) and expr.func.id == "atan2d") or
+            (isinstance(expr.func, ast.Attribute) and isinstance(expr.func.value, ast.Name)
+             and expr.func.value.id == "math" and expr.func.attr == "atan2")))
+        if is_atan2:
+            # atan2 via Scratch's atan (degrees) plus quadrant fix-ups.
+            pre: List[ast.stmt] = []
+            ys, xs = [], []
+            for a, bucket in ((expr.args[0], ys), (expr.args[1], xs)):
+                p, v = self.hoist(a)
+                pre += p
+                t = self.fresh("t")
+                pre.append(_set_loc(_assign(t, v), expr))
+                bucket.append(_name(t))
+            y, x = ys[0], xs[0]
+            out = self.fresh("t")
+            atan = ast.Call(func=_name("atand"), args=[ast.BinOp(left=y, op=ast.Div(), right=x)], keywords=[])
+            def cmp(a, op, b):
+                return ast.Compare(left=a, ops=[op], comparators=[b])
+            zero_x = ast.If(test=cmp(y, ast.Gt(), _num(0)), body=[_assign(out, _num(90))], orelse=[
+                ast.If(test=cmp(y, ast.Lt(), _num(0)), body=[_assign(out, _num(-90))], orelse=[_assign(out, _num(0))])])
+            neg_x = ast.If(test=cmp(x, ast.Lt(), _num(0)), body=[
+                ast.If(test=cmp(y, ast.Lt(), _num(0)),
+                       body=[ast.AugAssign(target=_name(out, True), op=ast.Sub(), value=_num(180))],
+                       orelse=[ast.AugAssign(target=_name(out, True), op=ast.Add(), value=_num(180))])], orelse=[])
+            pre.append(_set_loc(ast.If(test=cmp(x, ast.Eq(), _num(0)), body=[zero_x],
+                                       orelse=[_assign(out, atan), neg_x]), expr))
+            if isinstance(expr.func, ast.Attribute):  # math.atan2 -> radians
+                return pre, ast.BinOp(left=_name(out), op=ast.Div(), right=_num(57.29577951308232))
+            return pre, _name(out)
+
         if (isinstance(expr, ast.Call) and isinstance(expr.func, ast.Name) and expr.func.id == "int"
                 and len(expr.args) == 1 and not _is_simple(expr.args[0])):
             pre, v = self.hoist(expr.args[0])

@@ -29,3 +29,7 @@ for i in range(10, 0, -3):
     total = total + i
 print("countdown sum", total)
 print("abs/round", abs(-3.5), round(2.567, 2), round(7.5))
+ys = [1, 1, -1, -1, 0, 3, 0, -2, 0.5]
+xs = [1, -1, -1, 1, -2, 0, 0, 0, 2]
+for k in range(len(ys)):
+    print("atan2", ys[k], xs[k], round(math.degrees(math.atan2(ys[k], xs[k])), 6), round(math.atan2(ys[k], xs[k]), 6))

@@ -1,78 +1,89 @@
-# Scratch-Python Compiler
+# scratchpy — Python to Scratch 3
 
-A Python-to-Scratch (SB3) compiler built around a Scratch-focused Python DSL.
-It supports multiple sprites, custom costumes, pen blocks, and a large portion
-of Scratch’s core block set.
-
-## Quick Start
+Write games and programs in Python; get a real Scratch 3 project (`.sb3`) that
+runs in Scratch and TurboWarp and opens cleanly in the Scratch editor.
 
 ```bash
-# Compile a Python file to SB3
-python3 compiler/sb3_compiler.py your_game.py -o dist/output.sb3
-
-# Decompile an SB3 back to Python (uses embedded source if present)
-python3 compiler/sb3_decompiler.py dist/output.sb3 decompiled.py
+npm install                                   # one time: headless Scratch VM for run/test
+bin/scratchpy build game.py                   # -> game.sb3 (validated)
+bin/scratchpy preview game.py                 # play it in the browser with TurboWarp
+bin/scratchpy run game.py --png frame.png     # run headlessly, print say() output, render pen
+bin/scratchpy test                            # full test suite
 ```
 
-## DSL Example
+`pip install -e .` puts `scratchpy` on your PATH. Python 3.9+, Node 18+.
+
+## What it compiles
+
+Real Python semantics, mapped to Scratch-native blocks:
+
+* **functions → custom blocks** (with inputs), return values, local variables,
+  default arguments, **recursion** (locals are saved on a stack)
+* `if/elif/else`, `while`, `for` over `range`/lists/strings/`enumerate`,
+  `break`/`continue`, ternaries, `min`/`max`, tuple swaps
+* strings: `+` becomes *join*, f-strings (`{x:.2f}`), `str()`, `in`, indexing
+* numbers: `//`, `%`, `**`, `int()` truncation, radians `math.*`; degree
+  versions `sind/cosd/tand/atand/atan2d` map 1:1 to Scratch blocks
+* lists: append/insert/pop/remove/index/`in`/`del`, list comprehensions
+* `import` your own modules; `UPPER_CASE` module constants are compile-time
+* compile-time data: `texture("brick.png")`, `sprite_sheet(...)`, comprehensions
+  become **list contents stored in the project — zero blocks**
+* sprites, stage, costumes, sounds, events, clones, pen, broadcasts, `declare()`
+  for stored variable values
+
+Pure functions run "without screen refresh" automatically; functions that wait
+or loop forever don't. Errors point at `file:line:col` with a caret.
+
+See **[docs/COMPILER_GUIDE.md](docs/COMPILER_GUIDE.md)** for the language and
+**[docs/TOOLS.md](docs/TOOLS.md)** for every tool.
 
 ```python
-with sprite("Player", costumes=["assets/player.svg"], x=0, y=0):
+def fib(n):
+    if n < 2:
+        return n
+    return fib(n - 1) + fib(n - 2)
+
+with sprite("Cat"):
     @when_flag_clicked
     def main():
-        pen_down()
-        for i in range(100):
-            move(5)
-            turn_right(5)
-
-with sprite("Enemy", costumes=["assets/enemy.svg"], x=100, y=0):
-    @when_flag_clicked
-    def patrol():
-        while True:
-            move(3)
-            if touching("edge"):
-                turn_right(180)
+        for i in range(10):
+            say(f"fib({i}) = {fib(i)}")
+            wait(0.3)
 ```
 
-## Docs
+## How it is tested
 
-- Compiler guide: `docs/COMPILER_GUIDE.md`
-- Block reference: `docs/BLOCK_REFERENCE.md`
-- Tools + MCP: `docs/TOOLS.md`
+* **Differential tests**: hard programs (recursion, backtracking, DP, BFS,
+  sorting, string processing, numeric edge cases) run in CPython *and* in the
+  Scratch VM; the printed output must match line for line.
+* The same programs must survive **compile → decompile → recompile** unchanged.
+* Every sample is checked by an **editor-compatibility validator** (block graph
+  integrity, boolean slots, custom-block prototypes, variable/list references).
+* `runtime/harness.js` runs projects headlessly on a deterministic clock with a
+  seeded `pick random`, scripted keys/mouse, and a software pen rasterizer that
+  writes PNGs, so graphics can be checked without a browser.
 
-## Tools
+## Demo: OPEN CITY (`games/city3d/`)
 
-CLI wrappers live in `tools/` and cover compile, decompile, run, and round‑trip.
-MCP tooling lives in `mcp/` and exposes the same operations to compatible clients.
-The GUI server in `gui/` provides a browser UI and a local HTTP JSON API.
-
-## GUI + API
+A third-person open-world city drawn entirely with pen: a heightfield raycaster
+with textured, sun-lit buildings, hills, long-distance mountains, 3D box-model
+cars and people, AI traffic that follows lanes and turns at intersections,
+pedestrians that fight back, drivable cars, cash and delivery jobs. All texture
+and map data (≈250k values) is compile-time list data. It holds 30 fps in
+TurboWarp using ~5 ms of a 33 ms frame.
 
 ```bash
-python3 gui/server.py
+bin/scratchpy preview games/city3d/city.py
 ```
 
-Open `http://localhost:8080` for the UI. The server also exposes JSON endpoints
-like `/api/compile` and `/api/decompile`; see `docs/TOOLS.md`.
+Controls: W/S move, A/D sidestep, ←/→ turn, Shift run, Space punch, E enter/exit
+a car; in a car W/S throttle and brake, A/D steer.
 
-## Project Layout (High‑Level)
+## Layout
 
-- `compiler/` — Python → SB3 compiler & SB3 → Python decompiler
-- `gui/` — Browser GUI with built‑in TurboWarp rendering
-- `docs/` — Documentation
-- `tools/` — CLI wrappers
-- `mcp/` — MCP server for compile/decompile/round‑trip
-- `dist/` — Build outputs and test artifacts
-
-## Limitations (Explicit)
-
-- This is **not** full Python. It is a **Scratch‑mappable subset**.
-- No file/network I/O, no imports other than `math`/`random` patterns used by the compiler.
-- No classes/objects, exceptions, generators, decorators (other than event decorators), or eval/exec.
-- Custom blocks do not return values.
-- Dynamic broadcast names, costume menus, and clone menus are limited by Scratch.
-- Stage variables/lists are treated as global; avoid reusing their names as locals in sprites.
-
-See `docs/COMPILER_GUIDE.md` for the full supported surface.
-
-GUI rendering uses TurboWarp Scaffolding loaded from a CDN; it requires network access.
+* `compiler/` — frontend, lowering, backend, decompiler, assets, consteval
+* `scratchpy/` — CLI, runner, validator, differential tester, browser preview
+* `runtime/harness.js` — headless TurboWarp VM harness
+* `tests/` — unit, behavioral and differential tests (`tests/programs/`)
+* `games/`, top-level `*.py` — samples
+* `gui/`, `mcp/` — browser IDE and MCP server

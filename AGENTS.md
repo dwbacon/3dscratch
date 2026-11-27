@@ -1,19 +1,30 @@
-# Scrath Compiler Notes
+# scratchpy — agent notes
 
 ## Purpose
-- Scratch/Python compiler experiment with a local DSL, SB3 compiler/decompiler, GUI, MCP server, and helper scripts.
-- Treat `scratch-vm/` and `scratch-parser/` as vendored dependencies unless the task explicitly targets them.
+Python → Scratch 3 compiler with Python semantics, a headless Scratch VM test
+harness, and a CLI. Demo game: `games/city3d/` (OPEN CITY).
 
-## Focus Areas
-- Project-specific code lives mainly in `compiler/`, `gui/`, `mcp/`, `tools/`, and top-level sample `.py` files.
-- Prefer narrow checks against the local compiler and wrappers before running vendored Scratch VM test suites.
+## Layout
+- `compiler/`: `sb3_compiler.py` (frontend + backend), `lowering.py` (Python →
+  Scratch-shaped AST: procedures, locals, returns, break/continue, recursion),
+  `consteval.py` (compile-time constants, textures), `assets.py`,
+  `sb3_decompiler.py`, `errors.py`.
+- `scratchpy/`: `cli.py`, `runner.py`, `validate.py`, `difftest.py`, `preview.py`.
+- `runtime/harness.js`: headless TurboWarp VM with deterministic clock and pen raster.
+- `tests/programs/`: programs whose Scratch output must equal CPython's.
+- `scratch-vm/`, `scratch-parser/`, `vendor/` are git-ignored clones; the VM
+  used by the tools is `node_modules/scratch-vm` (`npm install`).
 
 ## Commands
-- Compile a DSL file: `python3 compiler/sb3_compiler.py input.py -o dist/output.sb3`
-- Decompile an SB3 file: `python3 compiler/sb3_decompiler.py dist/output.sb3 output.py`
-- GUI server: `python3 gui/server.py`
-- Round-trip smoke test: `bash tools/roundtrip_test.sh tests/roundtrip_test_input.py dist/roundtrip_test.sb3 dist/roundtrip_test.py`
+- Tests: `bin/scratchpy test` (or `python3 -m unittest discover -s tests`)
+- Build: `bin/scratchpy build file.py`; run: `bin/scratchpy run file.py --png out.png`
+- One program vs CPython: `bin/scratchpy difftest tests/programs/x.py`
+- Play: `bin/scratchpy preview games/city3d/city.py`
 
-## Notes
-- The path is local and contains a space, so quote paths in shell commands.
-- Python list indexes in the DSL are normal 0-based Python indexes. The compiler shifts list subscripts to Scratch's 1-based list slots, so `items[0]` becomes Scratch item 1. Do not write Scratch-style loops like `for i in range(1, len + 1): items[i]`; that skips the first item and may read past the list.
+## Rules of thumb
+- The path contains a space: quote it.
+- Any compiler change: run the full test suite; add a program to
+  `tests/programs/` for new language features (it is checked against CPython,
+  and through decompile → recompile).
+- Every compiled project must pass `scratchpy validate` (editor compatibility).
+- DSL list indexes are Python's 0-based indexes; the compiler shifts them.

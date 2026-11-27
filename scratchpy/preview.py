@@ -13,8 +13,15 @@ import threading
 import webbrowser
 from pathlib import Path
 
-from compiler.errors import CompileError
-from compiler.sb3_compiler import SB3Compiler
+import importlib
+
+
+def _fresh_compiler():
+    """Reload the compiler package so edits to the compiler itself show up on refresh."""
+    import compiler.errors, compiler.assets, compiler.consteval, compiler.lowering, compiler.sb3_compiler
+    for mod in (compiler.errors, compiler.assets, compiler.consteval, compiler.lowering, compiler.sb3_compiler):
+        importlib.reload(mod)
+    return compiler.sb3_compiler.SB3Compiler, compiler.errors.CompileError
 
 PAGE = """<!doctype html>
 <html lang="en">
@@ -58,6 +65,7 @@ const stats = window.__scratchpy = {fps: 0, msPerFrame: 0, frames: 0, ready: fal
     s.setup();
     s.appendTo(document.getElementById('stage'));
     const vm = s.vm;
+    window.__vm = vm;   // for debugging from the console: __vm.runtime.targets ...
     vm.setCompilerOptions({enabled: true, warpTimer: false});
     const res = await fetch('project.sb3');
     if (!res.ok) throw new Error(await res.text());
@@ -110,6 +118,7 @@ def serve(source: Path, port: int = 8765, open_browser: bool = True) -> None:
         def do_GET(self):
             path = self.path.split("?")[0]
             if path in ("/", "/index.html"):
+                SB3Compiler, CompileError = _fresh_compiler()
                 blocks = "?"
                 try:
                     c = SB3Compiler(embed_source=False)
@@ -120,6 +129,7 @@ def serve(source: Path, port: int = 8765, open_browser: bool = True) -> None:
                 page = PAGE.replace("__TITLE__", source.name).replace("__BLOCKS__", blocks)
                 self._send(200, page.encode(), "text/html; charset=utf-8")
             elif path == "/project.sb3":
+                SB3Compiler, CompileError = _fresh_compiler()
                 compiler = SB3Compiler(embed_source=True)
                 try:
                     project = compiler.compile(source.read_text(encoding="utf-8"), filename=str(source))
