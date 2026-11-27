@@ -84,6 +84,9 @@ with sprite("Game", costumes=[("canvas", "../assets/canvas.svg", 800, 600)], vis
                 pitch = VIEW_PITCH[v]
                 light_level = VIEW_LIGHT[v]
                 flashlight_on = VIEW_FLASH[v]
+            if v == 13:
+                set_door(0, 0)
+                set_door(1, 0)
             vm_kind = 61 if v == 3 else (65 if v == 12 else -1)
             player_update()
             render_world()

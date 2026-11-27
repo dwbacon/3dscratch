@@ -74,47 +74,88 @@ cooler 2.1 m; window sill 0.9 m, header 2.3 m.
 
 | file | size | purpose |
 |---|---|---|
-| `assets/walls.png` | 1664x32 (52 tiles of 32x32), RGBA opaque | wall textures, tile id = x / 32 (see `art.py`) |
-| `assets/title.png` | 480x360 RGBA opaque | title/menu background: rainy night, "LAST STOP 24/7" pole sign, canopy, store, a figure at the far pump. Left ~190 px darkened for menu text |
-| `assets/ending_bg.png` | 480x360 RGBA opaque | ending background: dawn behind pines, dead station silhouette, drizzle |
-| `assets/hands_*.png` | 480x360 | **placeholders only** — the hands moved to 3D models (integrator decision); kept so old references still build |
+| `assets/walls.png` | 4096x32 (128 tiles of 32x32), opaque | wall textures, tile id = x / 32 (`T_*` in `art.py`) |
+| `assets/floors.png` | 704x32 (22 tiles), opaque | floor (`F_*`) and ceiling (`C_*`) tiles, 1 m x 1 m seen from above |
+| `assets/decals.png` | 256x32 (8 tiles), transparent | floor decals `D_*` (spills, puddle, mop streaks, footprints, blood, glass, mud, oil) |
+| `assets/title.png` | 480x360 opaque | title/menu background: rainy night, "LAST STOP 24/7" pole sign, canopy, store, a figure at the far pump. Left ~190 px darkened for menu text |
+| `assets/ending_bg.png` | 480x360 opaque | ending background: dawn behind pines, dead station silhouette, drizzle |
+| `assets/hands_*.png` | 480x360 | **placeholders only**: the hands moved to 3D models (integrator decision) |
 
-Other agents' files in `assets/`: `font.png` (UI), `canvas.svg`, `ui_black.svg`,
-`model_tex.png` (3D models).
+Other agents' files in `assets/`: `font.png` (UI), `canvas.svg`, `ui_black.svg`, `model_tex.png` (3D models).
 
-## Wall tiles (`art.py`)
+## Wall tiles: how to map them (`art.py`)
 
-* One tile = 1 m x 1 m, repeats in both directions. Row 0 = top of a 1 m band:
-  `row = floor((1 - frac(z)) * 32)`, `u = frac(distance along wall) * 32`.
-* **Height bands:** `tile = TILE_BANDS[base * 4 + min(3, floor(z))]` gives kick
-  plates / baseboards at 0–1 m, signs and push bars at the right height, door
-  tops at 2.1 m, the red fascia at 3.0–3.4 m outside. Optional: base tiles work alone.
-* `TYPE_WALL_TILE[type]` (aligned with `world.LEGEND`, −1 = flat color),
-  `TYPE_WALL_TILE_ALT[type][hash % 4]` (shelf / cooler variety).
-* `FACE_WALL_TILE[floor type]` / `FACE_WALL_TILE_ALT`: W/w walls are textured by
-  the room they face (store paint, cinder block, wood panel, restroom tile;
-  outside: siding, NO LOITERING, ICE chest).
-* `T_DESK` is meant for the K cells of the office (cy >= 31); `T_PRICE_BOARD`
-  fits above the coffee counter.
-* Door tiles assume `u` runs from the door's own edge: D (4 cells = 2 leaves) and d
-  start on whole meters, but E (cx 7–8) starts at x = 3.5 m, so use
-  `frac(x - 0.5)` there (or accept a split door).
+* One tile = 1 m x 1 m and repeats. Row 0 = top of a 1 m band:
+  `row = floor((1 - frac(z)) * 32)`, `u = frac(distance along the wall) * 32`. Door
+  tiles assume `u` runs from the door leaf's own edge.
+* **Height bands:** `tile = TILE_BANDS[base * 4 + min(3, floor(z))]` puts kick plates /
+  baseboards in 0-1 m, signs in 1-2 m, door tops at 2.1 m, the fascia at 3 m+.
+* **Base tile of a face:** `TYPE_WALL_TILE[type]` / `TYPE_WALL_TILE_ALT[type][hash % 4]`;
+  W/w walls use `FACE_WALL_TILE_ALT[floor type of the room they face][hash % 4]`.
+* **Specials:**
+  * Back alley (outside face of the south exterior wall): `ALLEY_TILE_ALT[hash % 4]`.
+  * Aisle ends (S faces pointing +x/-x): `ENDCAP_TILE_ALT`.
+  * Back exit door: `EXIT_DOOR_INSIDE` (`T_EXIT_IN`) toward the back room, `EXIT_DOOR_OUTSIDE` (`T_EXIT_DOOR`) toward the alley.
+  * Front logo: band 2 of G north faces with `LOGO_X0 <= x < LOGO_X0 + 5` m uses `T_LOGO_0 + floor(x - LOGO_X0)`.
+  * Office K cells (desk) can use `T_DESK`.
+* **Decorations:** `DECOR_CX/CY/SIDE/TILE` (`N_DECOR` entries) put specific tiles on
+  specific wall faces of the current map (side 0 east, 1 west, 2 south, 3 north face;
+  same order as `FACE_LIGHT`). This is where the water heater, mop sink, lockers, punch
+  clock, breaker panels, schedule, calendar, filing cabinets, safe, CCTV rack, mirror,
+  stalls, drink wall, ATM, posters, propane cage, AC unit and alley lights go. Best
+  baked into a per-face table at compile time.
+* **Act 3:** `tile = ACT3_TILE[tile]` swaps in handprints on the glass door and windows,
+  DANNY gouged into the back door, a stripped shelf (shelf C), newspaper clippings
+  instead of the schedule, a smeared mirror and an OUT OF ORDER stall.
+* **Suggested new cell types** (`SUGGEST_CHARS`, `SUGGEST_WALL_TILE`, `SUGGEST_FLOOR_TILE`):
 
-| id | name | id | name | id | name |
-|---|---|---|---|---|---|
-| 0 | T_SIDING | 18 | T_CIG_RACK | 36 | T_SIDING_LOW |
-| 1 | T_BRICK | 19 | T_STOCK_SHELF | 37 | T_FASCIA |
-| 2 | T_STORE_WALL | 20 | T_PALLET | 38 | T_HEADER |
-| 3 | T_CINDER | 21 | T_PRICE_BOARD | 39 | T_GLASS_DOOR_LOW |
-| 4 | T_OFFICE | 22 | T_NO_LOITER | 40 | T_GLASS_DOOR_TOP |
-| 5 | T_RESTROOM | 23 | T_PLAQUE | 41 | T_WOOD_DOOR_LOW |
-| 6 | T_SILL | 24 | T_COMMUNITY | 42 | T_WOOD_DOOR_TOP |
-| 7 | T_GLASS_DOOR | 25 | T_MIRROR_SINK | 43 | T_EXIT_DOOR_LOW |
-| 8 | T_WOOD_DOOR | 26 | T_STORE_WALL_B | 44 | T_EXIT_DOOR_TOP |
-| 9 | T_EXIT_DOOR | 27 | T_CINDER_B | 45 | T_SHELF_LOW_A |
-| 10–13 | T_SHELF_A..D | 28 | T_SIDING_B | 46 | T_SHELF_LOW_B |
-| 14 | T_COOLER_A | 29 | T_DESK | 47 | T_COOLER_LOW |
-| 15 | T_COOLER_B | 30 | T_ICE | 48 | T_COOLER_TOP |
-| 16 | T_COFFEE | 31 | T_RESTROOM_B | 49 | T_CIG_LOW |
-| 17 | T_COUNTER | 32–35 | T_STORE/CINDER/OFFICE/RESTROOM_LOW | 50 | T_SINK |
-| | | | | 51 | T_BOXES |
+| char | what | lo / hi (m) | wall tile | floor |
+|---|---|---|---|---|
+| `H` | Ray's storm shed wall | 2.4 / 0, sky | T_SHED_PLANK | F_PLANK |
+| `h` | shed door (padlocked; solid or dynamic) | 0 / 2.0 | T_SHED_DOOR | F_PLANK |
+| `F` | chain-link fence | 1.8 / -, sky | T_FENCE | F_GRAVEL |
+| `T` | dark woods / treeline at the map edge (instead of `#`) | 9 / 0, sky | T_WOODS | F_GRAVEL |
+| `P` | propane exchange cage | 1.4 | T_PROPANE | F_ASPHALT |
+| `A` | air/water machine | 1.4 | T_AIR_WATER | F_ASPHALT |
+| `Y` | ATM | 1.7 | T_ATM | F_LINOLEUM |
+| `Z` | magazine rack | 1.2 | T_MAGAZINES | F_LINOLEUM |
+| `p` | restroom stall partition | 1.8 / 2.7 | T_STALL | F_TILE |
+| `L` | employee lockers | 1.9 | T_LOCKERS | F_CONCRETE |
+| `Q` | water heater | 1.7 | T_WATER_HEATER | F_CONCRETE |
+| `V` | chemical cage | 2.0 | T_CHEM_CAGE | F_CONCRETE |
+| `O` | filing cabinets | 1.3 | T_FILING | F_CARPET |
+
+The curb faces (`_`, `I`) can use `T_CURB_FACE` / `T_CURB_ISLAND`, and the canopy edge
+(z 4.8-5.3) can use `T_CANOPY_FASCIA`, which repeats every 0.5 m.
+
+### Tile list
+
+0-31: T_SIDING, T_BRICK, T_STORE_WALL, T_CINDER, T_OFFICE, T_RESTROOM, T_SILL, T_GLASS_DOOR,
+T_WOOD_DOOR, T_EXIT_DOOR, T_SHELF_A..D, T_COOLER_A/B, T_COFFEE, T_COUNTER, T_CIG_RACK,
+T_STOCK_SHELF, T_PALLET, T_PRICE_BOARD, T_NO_LOITER, T_PLAQUE, T_COMMUNITY, T_MIRROR_SINK,
+T_STORE_WALL_B, T_CINDER_B, T_SIDING_B, T_DESK, T_ICE, T_RESTROOM_B.
+32-51 (band companions): T_STORE/CINDER/OFFICE/RESTROOM/SIDING_LOW, T_FASCIA, T_HEADER,
+T_GLASS/WOOD/EXIT_DOOR_LOW and _TOP, T_SHELF_LOW_A/B, T_COOLER_LOW/TOP, T_CIG_LOW, T_SINK, T_BOXES.
+52-127 (batch 2; see the comments in `art.py` for each one):
+
+* Back room: T_WATER_HEATER(+_LOW), T_MOP_SINK, T_SUPPLY_SHELF/LOW, T_LOCKERS(+_LOW), T_BREAKER_WALL, T_TIME_CLOCK, T_CHEM_CAGE, T_WASH_SIGN, T_EXIT_IN, T_EXIT_OUT_TOP/LOW, T_SCHEDULE, T_CINDER_C, T_CINDER_D.
+* Office: T_CALENDAR, T_FILING(+_LOW), T_SAFE, T_PHOTO_OUTLINE, T_CCTV_RACK, T_OFFICE_B, T_OFFICE_C.
+* Restroom: T_STALL(+_LOW), T_RESTROOM_GRAFFITI, T_RESTROOM_STAIN, T_OUT_OF_ORDER.
+* Outside: T_ALLEY_BRICK/LOW/LIGHT/PIPES, T_AC_UNIT, T_SHED_PLANK, T_SHED_DOOR(+_LOW), T_FENCE, T_WOODS_LOW/T_WOODS/T_WOODS_TOP, T_LOGO_0..4, T_CANOPY_FASCIA, T_CURB_FACE, T_CURB_ISLAND, T_PROPANE(+_LOW), T_AIR_WATER(+_LOW).
+* Store: T_ENDCAP(+_LOW), T_MAGAZINES(+_LOW), T_ATM(+_LOW), T_LOTTERY, T_FOUNTAIN, T_SLUSHIE, T_HOTDOG, T_POSTER_ENERGY/HIRING/JACKPOT, T_GLASS, T_GLASS_DECAL.
+* Act 3: T_GLASS_HANDS, T_GLASS_DOOR_HANDS, T_EXIT_DANNY, T_SHELF_STRIPPED(+_LOW), T_CLIPPINGS, T_MIRROR_SMEAR.
+
+Back-room walls have 4 variants each (cinder A-D, office panel A-C + plaque, restroom tile + graffiti + stain) besides the decor.
+
+## Floors, ceilings, decals
+
+* `TYPE_FLOOR_TILE[type]` / `TYPE_FLOOR_TILE_ALT[type][hash % 4]`, `TYPE_CEIL_TILE` /
+  `TYPE_CEIL_TILE_ALT`, all aligned with `LEGEND`. Troffers look right on a grid:
+  `C_TROFFER` where `cx % 4 == 1 and cy % 4 == 1` (`C_TROFFER_OFF` in a blackout).
+* Cheap path: `F_BASE_RGB[f]` plus lines in `F_LINE_RGB[f]` every `F_GRID_M[f]` meters
+  (0 = none) is close to each tile: VCT 25 cm grid, restroom 12.5 cm tile, 60 cm ceiling panels, 1 m slab joints.
+* Floor ids: F_LINOLEUM, F_LINOLEUM_B, F_CONCRETE, F_CONCRETE_STAIN, F_CARPET, F_TILE, F_ASPHALT,
+  F_ASPHALT_OIL, F_CURB, F_WET, F_ROAD_LINE (dashed line along x, only for one road row), F_PAD,
+  F_ISLAND, F_GRAVEL, F_PLANK. Ceilings: C_DROP_PANEL, C_VENT, C_TROFFER, C_WATER_STAIN, C_DECK,
+  C_CANOPY, C_TROFFER_OFF. `N_FLOOR_TILES = 22`.
+* Decals (1 m x 1 m, alpha): D_SODA, D_WATER, D_MOP, D_FOOTPRINTS, D_BLOOD, D_GLASS, D_MUD, D_OIL (`N_DECALS = 8`).

@@ -165,7 +165,7 @@ the eye: use `NEAR` ≤ 0.05 and skip `MODEL_DRAW_DIST`/LOD for them.
 
 ## 5. Environment decor (`ENV_PLACEMENTS`)
 
-`models_env.py` exports flat lists `ENVP_K, ENVP_X, ENVP_Y, ENVP_Z, ENVP_YAW`
+`models_place.py` exports flat lists `ENVP_K, ENVP_X, ENVP_Y, ENVP_Z, ENVP_YAW`
 (`N_ENVP` entries) built from `ENV_PLACEMENTS` = (kind, x, y, z, yaw) using
 world.py `SPOT_*` / cell coordinates. Spawn them once in `engine_init`:
 

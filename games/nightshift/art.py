@@ -422,7 +422,7 @@ _WALL_DECOR = [
     (2, 18, 0, T_SLUSHIE), (2, 19, 0, T_HOTDOG), (2, 22, 0, T_MAGAZINES), (2, 23, 0, T_MAGAZINES),
     (2, 26, 0, T_POSTER_JACKPOT), (2, 28, 0, T_COMMUNITY),
     (45, 22, 1, T_ATM), (45, 25, 1, T_POSTER_HIRING), (45, 28, 1, T_COMMUNITY),
-    (36, 13, 2, T_LOTTERY), (42, 31, 3, T_POSTER_ENERGY), (34, 31, 3, T_POSTER_HIRING),
+    (35, 13, 2, T_LOTTERY), (42, 31, 3, T_POSTER_ENERGY), (34, 31, 3, T_POSTER_HIRING),
     # outside: front (row 13 north faces), east side, back alley (row 42 south faces)
     (37, 13, 3, T_NO_LOITER), (40, 13, 3, T_PROPANE), (41, 13, 3, T_PROPANE), (43, 13, 3, T_ICE),
     (44, 13, 3, T_ICE), (45, 16, 0, T_AIR_WATER),

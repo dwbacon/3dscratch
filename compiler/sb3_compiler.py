@@ -45,6 +45,19 @@ RAD = 180.0 / math.pi
 DATA_LIST_COPY_THRESHOLD = 16   # mutable constant lists bigger than this are restored from a hidden data list
 
 
+_B36 = "0123456789abcdefghijklmnopqrstuvwxyz"
+
+
+def _b36(n: int) -> str:
+    """Short ids (lossless size win: block ids are referenced tens of thousands of times)."""
+    out = ""
+    while True:
+        n, r = divmod(n, 36)
+        out = _B36[r] + out
+        if n == 0:
+            return "~" + out
+
+
 class SB3Block:
     """Represents a single Scratch block."""
 
@@ -64,16 +77,20 @@ class SB3Block:
         self.mutation: Optional[Dict[str, Any]] = None
 
     def to_dict(self) -> Dict[str, Any]:
-        result = {
-            "opcode": self.opcode,
-            "next": self.next,
-            "parent": self.parent,
-            "inputs": self.inputs,
-            "fields": self.fields,
-            "shadow": self.shadow,
-            "topLevel": self.topLevel,
-        }
+        # Lossless compaction: the VM treats missing inputs/fields as empty and
+        # missing next/shadow/topLevel as null/false. `parent` must always be
+        # present (the VM walks parents until it meets an explicit null).
+        result: Dict[str, Any] = {"opcode": self.opcode, "parent": self.parent}
+        if self.next is not None:
+            result["next"] = self.next
+        if self.inputs:
+            result["inputs"] = self.inputs
+        if self.fields:
+            result["fields"] = self.fields
+        if self.shadow:
+            result["shadow"] = True
         if self.topLevel:
+            result["topLevel"] = True
             result["x"] = self.x or 0
             result["y"] = self.y or 0
         if self.mutation is not None:
@@ -190,6 +207,8 @@ class ScratchTarget:
         self._var_counter = 0
         self._list_counter = 0
         self._var_by_name: Dict[str, str] = {}
+        ScratchTarget._count = getattr(ScratchTarget, "_count", 0) + 1
+        self._tag = "" if is_stage else "." + _b36(ScratchTarget._count)[1:]
         self._list_by_name: Dict[str, str] = {}
 
     def _safe(self) -> str:
@@ -199,7 +218,7 @@ class ScratchTarget:
         if name in self._var_by_name:
             return self._var_by_name[name]
         self._var_counter += 1
-        var_id = f"var_{self._var_counter}_{self._safe()}"
+        var_id = f"v{_b36(self._var_counter)[1:]}{self._tag}"
         self.variables[var_id] = [name, initial]
         self._var_by_name[name] = var_id
         return var_id
@@ -211,7 +230,7 @@ class ScratchTarget:
                 self.lists[list_id][1] = list(initial)
             return list_id
         self._list_counter += 1
-        list_id = f"list_{self._list_counter}_{self._safe()}"
+        list_id = f"l{_b36(self._list_counter)[1:]}{self._tag}"
         self.lists[list_id] = [name, list(initial or [])]
         self._list_by_name[name] = list_id
         return list_id
@@ -310,7 +329,7 @@ class SB3Compiler:
 
     def generate_block_id(self) -> str:
         self.block_id_counter += 1
-        return f"b{self.block_id_counter}"
+        return _b36(self.block_id_counter)
 
     def new_block(self, opcode: str, parent: Optional[str] = None, top_level: bool = False) -> Tuple[str, SB3Block]:
         block_id = self.generate_block_id()

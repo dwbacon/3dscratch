@@ -89,8 +89,8 @@ _TYPES = [
     (0.0,  2.7,  3.8,  0, (176, 190, 194), (0, 0, 0),       (210, 214, 216)), # r restroom tile
     (1.8,  3.3,  3.8,  0, (206, 206, 200), (176, 60, 56),   (222, 224, 224)), # S aisle shelf
     (2.1,  3.3,  3.8,  0, (206, 206, 200), (90, 110, 130),  (222, 224, 224)), # C cooler
-    (0.95, 3.3,  3.8,  0, (206, 206, 200), (120, 84, 58),   (222, 224, 224)), # M coffee counter
-    (1.0,  3.3,  3.8,  0, (206, 206, 200), (150, 110, 70),  (222, 224, 224)), # K counter / desk
+    (0.95, 3.3,  3.8,  0, (96, 84, 72),   (120, 84, 58),   (222, 224, 224)), # M coffee counter
+    (1.0,  3.3,  3.8,  0, (168, 150, 124), (150, 110, 70),  (222, 224, 224)), # K counter / desk
     (1.9,  3.3,  3.8,  0, (206, 206, 200), (60, 60, 70),    (222, 224, 224)), # R cigarette rack
     (2.0,  2.9,  3.8,  0, (128, 126, 122), (90, 96, 104),   (170, 170, 168)), # B stock shelving
     (1.1,  2.9,  3.8,  0, (128, 126, 122), (170, 130, 80),  (170, 170, 168)), # X box pallet
@@ -253,15 +253,19 @@ FIXTURE = [max([k for k in range(len(_FIXTURES))
                 if _FIXTURES[k][1] == c // MAP_W and _FIXTURES[k][0] <= c % MAP_W < _FIXTURES[k][0] + _FIXTURES[k][2]],
                default=-1) for c in range(NC)]
 
-LF = [min((((_SQ[j][0] - math.sqrt(_LF[s * 3][c])) ** 2 + (_SQ[j][1] - math.sqrt(_LF[s * 3 + 1][c])) ** 2 +
-            (_SQ[j][2] - math.sqrt(_LF[s * 3 + 2][c])) ** 2), j) for j in range(N_LIT))[1]
-      for s in range(N_STATES) for c in range(NC)]
 LW = [min((((_SQ[j][0] - math.sqrt(_LWL[s * 3][c])) ** 2 + (_SQ[j][1] - math.sqrt(_LWL[s * 3 + 1][c])) ** 2 +
             (_SQ[j][2] - math.sqrt(_LWL[s * 3 + 2][c])) ** 2), j) for j in range(N_LIT))[1]
       for s in range(N_STATES) for c in range(NC)]
+# raised tops (counters, shelves) are lit like the walls at their height
+LF = [min((((_SQ[j][0] - math.sqrt(_LF[s * 3][c])) ** 2 + (_SQ[j][1] - math.sqrt(_LF[s * 3 + 1][c])) ** 2 +
+            (_SQ[j][2] - math.sqrt(_LF[s * 3 + 2][c])) ** 2), j) for j in range(N_LIT))[1] if LO[c] < 0.5 else
+      LW[s * NC + c]
+      for s in range(N_STATES) for c in range(NC)]
+# ceilings use every other level of the neutral ramp: fewer, calmer bands
+_CEIL_SET = [j for j in range(N_LIT) if j >= len(_NEUTRAL) or j % 2 == 0]
 LC = [(_FIXTURES[FIXTURE[c]][4] if (FIXTURE[c] >= 0 and _FIXTURES[FIXTURE[c]][3] in _STATE_GROUPS[s]) else
        min((((_SQ[j][0] - math.sqrt(_LCL[s * 3][c])) ** 2 + (_SQ[j][1] - math.sqrt(_LCL[s * 3 + 1][c])) ** 2 +
-             (_SQ[j][2] - math.sqrt(_LCL[s * 3 + 2][c])) ** 2), j) for j in range(N_LIT))[1])
+             (_SQ[j][2] - math.sqrt(_LCL[s * 3 + 2][c])) ** 2), j) for j in _CEIL_SET)[1])
       for s in range(N_STATES) for c in range(NC)]
 
 # --- materials ----------------------------------------------------------------------------
@@ -357,6 +361,7 @@ TREE_DIST = 45.0
 GLASS_TINT = 0x1C9CB8C8         # ARGB: faint cold reflection on windows
 GLASS_DOOR_TINT = 0x2A9CB8C8
 RAIN_STREAK = 0x30C8D8E8
+RAIN_C = 0x3CA8B8C8             # ARGB rain lines when outdoors
 
 # --- camera ----------------------------------------------------------------------------
 COLS = 120

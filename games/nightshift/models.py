@@ -26,11 +26,11 @@ N_MPARTS = len(_MA_P)
 MODEL_COUNT = [len(m) for m in _MA_M]
 MODEL_FIRST = [sum(MODEL_COUNT[:k]) for k in range(N_KINDS)]
 MODEL_COUNT_FAR = [len([p for p in m if p[11] % 2 == 0]) for m in _MA_M]
-MODEL_RADIUS = [max([0.05] + [math.sqrt((abs(p[0]) + max(p[2], p[3]) + abs(p[8]) * 0.09 * (abs(p[8]) < 2)) ** 2
+MODEL_RADIUS = [round(max([0.05] + [math.sqrt((abs(p[0]) + max(p[2], p[3]) + abs(p[8]) * 0.09 * (abs(p[8]) < 2)) ** 2
                                          + (abs(p[1]) + max(p[2], p[3])) ** 2) if p[10] != 0 else
                               math.sqrt((abs(p[0]) + p[2] + abs(p[8]) * 0.09 * (abs(p[8]) < 2)) ** 2
-                                        + (abs(p[1]) + p[3]) ** 2) for p in m]) for m in _MA_M]
-MODEL_TOP = [max([0.0] + [p[5] for p in m]) for m in _MA_M]
+                                        + (abs(p[1]) + p[3]) ** 2) for p in m]), 3) for m in _MA_M]
+MODEL_TOP = [round(max([0.0] + [p[5] for p in m]), 3) for m in _MA_M]
 
 # collision radius per kind (0 = walk through); people use their own logic if they like
 _MA_SOLID = [0.25, 0.25, 0.0, 0.25,                                              # 0-3
@@ -44,20 +44,20 @@ _MA_NEAR = [7, 13, 17, 18, 19, 28, 29, 30, 44]                                  
 MODEL_DRAW_DIST = [10.0 if k in _MA_NEAR else 25.0 if k == 25 else 40.0 for k in range(N_KINDS)]
 
 # --- per part ----------------------------------------------------------------------------
-MP_CX = [p[0] for p in _MA_P]
-MP_CY = [p[1] for p in _MA_P]
-MP_HL = [p[2] for p in _MA_P]
-MP_HW = [p[3] for p in _MA_P]
-MP_Z0 = [p[4] for p in _MA_P]
-MP_Z1 = [p[5] for p in _MA_P]
-MP_SWING = [p[8] * 0.09 if abs(p[8]) < 2 else 0 for p in _MA_P]
+MP_CX = [round(p[0], 4) for p in _MA_P]
+MP_CY = [round(p[1], 4) for p in _MA_P]
+MP_HL = [round(p[2], 4) for p in _MA_P]
+MP_HW = [round(p[3], 4) for p in _MA_P]
+MP_Z0 = [round(p[4], 4) for p in _MA_P]
+MP_Z1 = [round(p[5], 4) for p in _MA_P]
+MP_SWING = [round(p[8] * 0.09, 4) if abs(p[8]) < 2 else 0 for p in _MA_P]
 MP_POSE = [1 if p[8] == 2 else 2 if p[8] == 3 else 0 for p in _MA_P]
 MP_SHAPE = [p[9] for p in _MA_P]
-MP_DIAG = [math.sqrt((p[2] * p[2] + p[3] * p[3]) / 2) for p in _MA_P]
+MP_DIAG = [round(math.sqrt((p[2] * p[2] + p[3] * p[3]) / 2), 4) for p in _MA_P]
 MP_YAW = [p[10] for p in _MA_P]
 MP_ROT = [1 if p[10] != 0 else 0 for p in _MA_P]
-MP_COS = [math.cos(math.radians(p[10])) for p in _MA_P]
-MP_SIN = [math.sin(math.radians(p[10])) for p in _MA_P]
+MP_COS = [round(math.cos(math.radians(p[10])), 4) for p in _MA_P]
+MP_SIN = [round(math.sin(math.radians(p[10])), 4) for p in _MA_P]
 MP_GLOW = [(p[11] >> 1) & 1 for p in _MA_P]
 MP_TEXALL = [(p[11] >> 2) & 1 for p in _MA_P]
 

@@ -31,7 +31,7 @@ R2 = 0.70710678
 FACE_ANG = [0, 180, 90, 270]    # local face (+x, -x, +y, -y) -> angle
 
 FL_R2 = 0.30                    # flashlight cone radius^2 (screen units, 1 = half width)
-FL_DIST = [1 / (1 + (i / 4 / 4.2) ** 2) for i in range(80)]
+FL_DIST = [1 / (1 + (i / 4 / 5.5) ** 2) for i in range(80)]
 TEX_D = 14.0                    # walls farther than this are drawn flat
 
 
@@ -77,7 +77,7 @@ def engine_init():
     eng_cols = COLS
     eng_col_w = COL_W
     eng_pen = COL_W * 1.42
-    eng_cap = eng_pen * 0.46
+    eng_cap = eng_col_w * 0.5
     eng_cap2 = eng_cap * 2
     vm_kind = -1
     vm_fwd = 0
@@ -406,7 +406,7 @@ def flash_level(sx2, ymid, dn):
     e = 1 - (sx2 + ny * ny) / FL_R2
     if e < 0.1:
         e = 0.1
-    return math.floor(min(1, e * 1.5) * FL_DIST[min(79, math.floor(dn * 4))] * (NF - 1) + 0.5)
+    return math.floor(min(1, e * 1.8) * FL_DIST[min(79, math.floor(dn * 4))] * (NF - 1) + 0.5)
 
 
 def cast_column(col):
@@ -810,7 +810,8 @@ def draw_object(i, dd, hz, clip):
     pose1 = 1 if obj_pose[i] == 1 else 2
     first = MODEL_FIRST[kind]
     count = MODEL_COUNT[kind] if dd < LOD_DIST else MODEL_COUNT_FAR[kind]
-    textured = 1 if dd < TEX_DIST else 0
+    textured = 1 if dd < TEX_DIST * 2.5 else 0
+    eye = -base_z
     cell = math.floor(obj_y[i] / CELL) * MAP_W + math.floor(obj_x[i] / CELL)
     if cell < 0 or cell >= NC:
         cell = 0
@@ -918,9 +919,20 @@ def draw_object(i, dd, hz, clip):
                                 else:
                                     u = (hl - hx) / (2 * hl)
                                 u = min(15, max(0, math.floor(u * 16)))
+                        # far first, except a part standing on another (seen from
+                        # above) is drawn after it: car cabin on the body, lids, screens
                         j = len(hits)
-                        while j > 0 and hits[j - 1] < tn:
-                            j -= 1
+                        z1b = MP_Z1[b]
+                        while j > 0:
+                            e = hit_b[j - 1]
+                            if MP_Z0[e] >= z1b - 0.002 and eye > z1b:
+                                j -= 1
+                            elif MP_Z0[b] >= MP_Z1[e] - 0.002 and eye > MP_Z1[e]:
+                                break
+                            elif hits[j - 1] < tn:
+                                j -= 1
+                            else:
+                                break
                         hits.insert(j, tn)
                         hit_b.insert(j, b)
                         hit_f.insert(j, tf)
@@ -942,7 +954,7 @@ def draw_object(i, dd, hz, clip):
                 sc = part_color(i, MP_SIDE[b])
                 u = hit_u[j]
                 if y1 > cb and y0 < ct:
-                    if u >= 0 and y1 - y0 > 6:
+                    if u >= 0 and y1 - y0 > 12:
                         tb = MP_TEX[b] * 256 + u
                         dz = (y1 - y0) / 16
                         st = 1 if y1 - y0 > 28 else 2
@@ -996,6 +1008,30 @@ def draw_objects():
 
 # --- frame -----------------------------------------------------------------------------
 
+def draw_rain():
+    """Screen-space rain when the camera is outdoors (light under the canopy)."""
+    cell = math.floor(cam_y / CELL) * MAP_W + math.floor(cam_x / CELL)
+    if cell < 0 or cell >= NC:
+        return
+    nr = 0
+    if SKY[cell] == 1:
+        nr = 60
+    elif TYPE[cell] == TY_CANOPY or TYPE[cell] == 4:
+        nr = 22
+    if nr == 0:
+        return
+    pen_set_size(1.2)
+    pen_set_color(RAIN_C)
+    f = eng_frames
+    for k in range(nr):
+        x = (k * 97 + (k * k) % 61 + f * 7) % 500 - 250
+        y = 190 - (k * 53 + f * (19 + k % 7)) % 380
+        go_to_xy(x, y)
+        pen_down()
+        go_to_xy(x - 3, y - 16 - k % 9)
+        pen_up()
+
+
 def update_light_state():
     global eng_state, eng_flick_t, eng_lb
     if light_level == 1:
@@ -1022,7 +1058,7 @@ def render_world():
     eng_cols = QUALITY_COLS[q]
     eng_col_w = 480 / eng_cols
     eng_pen = eng_col_w * 1.42
-    eng_cap = eng_pen * 0.46
+    eng_cap = eng_col_w * 0.5
     eng_cap2 = eng_cap * 2
     update_light_state()
     dir_x = cosd(cam_yaw)
@@ -1045,5 +1081,6 @@ def render_world():
         cast_column(col)
     draw_decals()
     draw_objects()
+    draw_rain()
     draw_viewmodel()
     eng_frames += 1
