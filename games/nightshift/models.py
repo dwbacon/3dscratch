@@ -1,0 +1,87 @@
+"""All 3D models flattened for the renderer (3D models agent). Zero blocks.
+
+Independent of world.py (import it anywhere, e.g. at the top of world.py).
+Decor placements (need CELL / SPOT_*) are in models_place.py.
+Format and meaning of every list: MODELS.md.
+"""
+
+from models_tex import *
+from models_npc import *
+from models_props import *
+from models_env import *
+from models_vm import *
+
+LOD_DIST = 4.0
+TEX_DIST = 6.0
+
+# kinds: 0-3 people, 4-20 props, 21.. env, padding (empty), 60.. viewmodels
+_MA_RAW = NPC_MODELS + PROP_MODELS + ENV_MODELS + [[]] * (VM_FIRST_KIND - 21 - len(ENV_MODELS)) + VM_MODELS
+N_KINDS = len(_MA_RAW)
+# 9-tuples -> 12-tuples; LOD parts (flag 1) last within each model
+_MA_N = [[p + (0, 0, 0) if len(p) == 9 else p for p in m] for m in _MA_RAW]
+_MA_M = [[p for p in m if p[11] % 2 == 0] + [p for p in m if p[11] % 2 == 1] for m in _MA_N]
+_MA_P = [p for m in _MA_M for p in m]
+N_MPARTS = len(_MA_P)
+
+MODEL_COUNT = [len(m) for m in _MA_M]
+MODEL_FIRST = [sum(MODEL_COUNT[:k]) for k in range(N_KINDS)]
+MODEL_COUNT_FAR = [len([p for p in m if p[11] % 2 == 0]) for m in _MA_M]
+MODEL_RADIUS = [max([0.05] + [math.sqrt((abs(p[0]) + max(p[2], p[3]) + abs(p[8]) * 0.09 * (abs(p[8]) < 2)) ** 2
+                                         + (abs(p[1]) + max(p[2], p[3])) ** 2) if p[10] != 0 else
+                              math.sqrt((abs(p[0]) + p[2] + abs(p[8]) * 0.09 * (abs(p[8]) < 2)) ** 2
+                                        + (abs(p[1]) + p[3]) ** 2) for p in m]) for m in _MA_M]
+MODEL_TOP = [max([0.0] + [p[5] for p in m]) for m in _MA_M]
+
+# collision radius per kind (0 = walk through); people use their own logic if they like
+_MA_SOLID = [0.25, 0.25, 0.0, 0.25,                                              # 0-3
+             0.0, 0.25, 0.0, 0.0, 0.0, 0.2, 0.25, 0.45, 0.0, 0.0, 1.0, 0.0,      # 4-15
+             0.9, 0.0, 0.0, 0.0, 0.0,                                            # 16-20
+             0.25, 0.25, 0.25, 0.28,                                             # 21-24 customers
+             0.0, 0.3, 0.3, 0.0, 0.0, 0.0, 0.3, 0.25, 0.3, 0.2,                  # 25-34
+             0.45, 0.2, 0.3, 0.3, 0.3, 0.0, 0.3, 0.0, 0.3, 0.0, 0.0, 0.25, 0.0, 0.3]   # 35-48
+MODEL_SOLID = _MA_SOLID + [0.0] * (N_KINDS - len(_MA_SOLID))
+_MA_NEAR = [7, 13, 17, 18, 19, 28, 29, 30, 44]                                  # small things: 10 m
+MODEL_DRAW_DIST = [10.0 if k in _MA_NEAR else 25.0 if k == 25 else 40.0 for k in range(N_KINDS)]
+
+# --- per part ----------------------------------------------------------------------------
+MP_CX = [p[0] for p in _MA_P]
+MP_CY = [p[1] for p in _MA_P]
+MP_HL = [p[2] for p in _MA_P]
+MP_HW = [p[3] for p in _MA_P]
+MP_Z0 = [p[4] for p in _MA_P]
+MP_Z1 = [p[5] for p in _MA_P]
+MP_SWING = [p[8] * 0.09 if abs(p[8]) < 2 else 0 for p in _MA_P]
+MP_POSE = [1 if p[8] == 2 else 2 if p[8] == 3 else 0 for p in _MA_P]
+MP_SHAPE = [p[9] for p in _MA_P]
+MP_DIAG = [math.sqrt((p[2] * p[2] + p[3] * p[3]) / 2) for p in _MA_P]
+MP_YAW = [p[10] for p in _MA_P]
+MP_ROT = [1 if p[10] != 0 else 0 for p in _MA_P]
+MP_COS = [math.cos(math.radians(p[10])) for p in _MA_P]
+MP_SIN = [math.sin(math.radians(p[10])) for p in _MA_P]
+MP_GLOW = [(p[11] >> 1) & 1 for p in _MA_P]
+MP_TEXALL = [(p[11] >> 2) & 1 for p in _MA_P]
+
+# colors: tuple -> rgb, int < 0 -> slot, int >= 100 -> texture, (tex, base) -> texture + base
+_MA_SR = [p[6] for p in _MA_P]
+_MA_TR = [p[7] for p in _MA_P]
+MP_TEX = [(c[0] - 100 if len(c) == 2 else -1) if str(c)[0] in "([" else (c - 100 if c >= 100 else -1) for c in _MA_SR]
+_MA_SB = [(c[1] if len(c) == 2 else c) if str(c)[0] in "([" else (TEX_BASE_RGB[c - 100] if c >= 100 else c)
+          for c in _MA_SR]
+_MA_TB = [(c[1] if len(c) == 2 else c) if str(c)[0] in "([" else (TEX_BASE_RGB[c - 100] if c >= 100 else c)
+          for c in _MA_TR]
+_MA_VAR = [c[0] * 65536 + c[1] * 256 + c[2] for c in VARIANT_RGB]
+_MA_ALL = ([b[0] * 65536 + b[1] * 256 + b[2] for b in _MA_SB + _MA_TB if str(b)[0] in "(["]
+           + [t[0] * 65536 + t[1] * 256 + t[2] for t in TEX_BASE_RGB] + TEX_PAL)
+MPAL_INT = _MA_VAR + [c for i, c in enumerate(_MA_ALL) if _MA_ALL.index(c) == i and c not in _MA_VAR]
+N_MPAL = len(MPAL_INT)
+MPAL_R = [c >> 16 for c in MPAL_INT]
+MPAL_G = [(c >> 8) & 255 for c in MPAL_INT]
+MPAL_B = [c & 255 for c in MPAL_INT]
+MPAL_RGB = [[c >> 16, (c >> 8) & 255, c & 255] for c in MPAL_INT]     # compile-time only (nested)
+MP_SIDE = [MPAL_INT.index(b[0] * 65536 + b[1] * 256 + b[2]) if str(b)[0] in "([" else b for b in _MA_SB]
+MP_TOP = [MPAL_INT.index(b[0] * 65536 + b[1] * 256 + b[2]) if str(b)[0] in "([" else b for b in _MA_TB]
+
+# textures: MTEX[tile * 256 + v * 16 + u] = palette index, -1 = transparent (part base color)
+_MA_TEXRAW = sprite_sheet("assets/model_tex.png", 16, 16)
+MTEX = [MPAL_INT.index(c) if c >= 0 else -1 for c in _MA_TEXRAW]
+TEX_BASE_IDX = [MPAL_INT.index(t[0] * 65536 + t[1] * 256 + t[2]) for t in TEX_BASE_RGB]

@@ -4,7 +4,8 @@ Build:  scratchpy build games/nightshift/game.py
 Play:   scratchpy preview games/nightshift/game.py
 
 Integration entry point (see DESIGN.md). Frame order:
-ui_update -> player -> story -> npc -> tasks -> render -> ui_draw
+core_flow -> ui_update -> (playing) player -> story -> npc -> tasks -> core_update
+-> render -> core_draw (labels) -> ui_draw
 """
 
 from world import *
@@ -16,6 +17,7 @@ from audio import *
 from npc import *
 from tasks import *
 from story import *
+from core import *
 
 
 with stage():
@@ -25,13 +27,10 @@ with stage():
 with sprite("Game", costumes=[("canvas", "assets/canvas.svg", 800, 600)], visible=False):
     @when_flag_clicked
     def main():
-        global dt, fps, hud
-        engine_init()
-        player_init()
-        ui_init()
-        story_init()
-        npc_init()
-        tasks_init()
+        global dt, fps
+        ui_init()               # starts on the title menu
+        core_new_game()         # build the world so the menu and the first frame are ready
+        game_state = "menu"
         hide()
         reset_timer()
         last = timer()
@@ -41,28 +40,21 @@ with sprite("Game", costumes=[("canvas", "assets/canvas.svg", 800, 600)], visibl
             now = timer()
             dt = min(0.1, now - last)
             last = now
+            core_flow()
             ui_update()
             if game_state == "playing":
                 player_update()
                 story_update()
                 npc_update()
                 tasks_update()
-            render_world()
-            ui_draw()
+                core_update()
+            if game_state == "playing" or game_state == "paused":
+                render_world()
+                core_draw()
+            ui_draw()               # menus/settings/ending clear the pen layer themselves
             frames += 1
             if frames % 15 == 0:
                 fps = round(15 / (now - fps_t))
                 fps_t = now
-                hud = f"{fps} fps   x {round(px, 1)}  y {round(py, 1)}   mouse to look, WASD to move"
+                ui_debug_text = f"{fps} fps  x {round(px, 1)} y {round(py, 1)}"
 
-
-with sprite("HUD", x=-232, y=-176):
-    @when_flag_clicked
-    def show_hud():
-        # stand-in until the pen font UI lands (then this sprite is removed)
-        set_effect("ghost", 100)
-        go_to_front()
-        wait(0.2)
-        while True:
-            say(of("hud", "Game"))
-            wait(0.25)

@@ -20,9 +20,13 @@ from scratchpy.runner import run_sb3, said, check_runtime, RuntimeUnavailable  #
 from scratchpy.validate import validate_sb3  # noqa: E402
 
 PROGRAMS = sorted((ROOT / "tests" / "programs").glob("*.py"))
-SAMPLES = sorted(ROOT.glob("*.py")) + sorted((ROOT / "games").rglob("*.py"))
+SAMPLES = sorted(ROOT.glob("*.py")) + sorted(p for p in (ROOT / "games").rglob("*.py")
+                                             if "dev" not in p.parts and not p.name.startswith("make_"))
+# Library modules (imported by a game, not entry points) and generator scripts.
 NOT_DSL = {"scratchpy.py", "make_mast_class_sb3.py", "texture_tools.py", "world_builder.py", "make_textures.py",
-           "world.py", "engine.py"}
+           "world.py", "engine.py", "player.py", "font.py", "ui.py", "audio.py", "audio_index.py", "npc.py",
+           "tasks.py", "story.py", "script_lines.py", "art.py", "models_npc.py", "models_props.py",
+           "models_env.py", "models_vm.py", "models.py", "models_tex.py", "models_place.py", "core.py"}
 
 try:
     check_runtime()

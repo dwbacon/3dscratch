@@ -1,0 +1,149 @@
+"""Engine backend (integrator): game flow, contextual labels, NPC talk.
+
+* Game flow: New Game / Retry / Quit requests from the UI reset every module in
+  the right order (core_new_game, core_retry).
+* Labels: look at an interactive object within LABEL_RANGE and its name floats
+  above it ("PUNCH CLOCK"); closer = bigger; amber once it's in reach (the
+  tasks module then shows the "[E] ..." action prompt as usual).
+* Talking: Gil can be talked down ([E]) or told to leave ([Q]) during his
+  episode; other NPCs get a look-at label.
+"""
+
+from world import *
+from models import MODEL_TOP
+
+LABEL_RANGE = 4.5
+LABEL_CONE = 0.94               # cos(~20 deg) from the view direction
+REACH = 1.6
+
+# Display names by object kind (DESIGN.md section 5); "" = no label.
+KIND_LABEL = ["", "", "", "",
+              "MOP", "MOP BUCKET", "COFFEE MACHINE", "COFFEE", "REGISTER", "STOCK BOX",
+              "TRASH CAN", "PUMP", "CCTV MONITOR", "PHONE", "", "TRASH BAG", "DUMPSTER",
+              "OLD PHOTO", "PUNCH CLOCK", "BREAKER PANEL", "OPEN SIGN"]
+
+
+def core_init():
+    global core_label, core_label_x, core_label_y, core_label_size, core_label_near, core_e_was, core_q_was
+    core_label = ""
+    core_label_x = 0
+    core_label_y = 0
+    core_label_size = 1
+    core_label_near = 0
+    core_e_was = 0
+    core_q_was = 0
+
+
+def core_new_game():
+    """Fresh night: every module back to its start state."""
+    engine_init()
+    player_init()
+    story_init()
+    npc_init()
+    tasks_init()
+    ui_new_game()
+    core_init()
+
+
+def core_retry():
+    story_retry()
+
+
+def core_flow():
+    """Handle requests the UI raises (called every frame, before anything else)."""
+    global ui_new_game_requested, ui_retry_requested, ui_quit_requested, game_state
+    if ui_new_game_requested == 1:
+        ui_new_game_requested = 0
+        core_new_game()
+        game_state = "playing"
+    if ui_retry_requested == 1:
+        core_retry()
+        ui_retry_requested = 0
+        game_state = "playing"
+    if ui_quit_requested == 1:
+        ui_quit_requested = 0
+        set_music("menu")
+        ambience("none")
+        game_state = "menu"
+
+
+def line_of_sight(x, y, z):
+    """1 if nothing taller than z stands between the camera and (x, y)."""
+    dx = x - cam_x
+    dy = y - cam_y
+    d = math.sqrt(dx * dx + dy * dy)
+    steps = math.ceil(d / (CELL * 0.5))
+    for k in range(1, steps):
+        t = k / steps
+        cx = math.floor((cam_x + dx * t) / CELL)
+        cy = math.floor((cam_y + dy * t) / CELL)
+        if cx >= 0 and cy >= 0 and cx < MAP_W and cy < MAP_H:
+            if LO[cy * MAP_W + cx] > z - 0.05:
+                return 0
+    return 1
+
+
+def core_update():
+    """After tasks_update: choose the label to show and handle talking to Gil."""
+    global core_label, core_label_x, core_label_y, core_label_size, core_label_near
+    global core_e_was, core_q_was, prompt
+    core_label = ""
+    fx = cosd(yaw)
+    fy = sind(yaw)
+    best = -1
+    best_score = 0
+    for i in range(len(obj_k)):
+        k = obj_k[i]
+        if k >= 4 and k <= 20 and obj_hide[i] == 0:
+            if KIND_LABEL[k] != "":
+                rx = obj_x[i] - px
+                ry = obj_y[i] - py
+                d = math.sqrt(rx * rx + ry * ry) + 0.001
+                if d < LABEL_RANGE:
+                    facing = (rx * fx + ry * fy) / d
+                    if facing > LABEL_CONE:
+                        score = facing * (1 - d / (LABEL_RANGE * 2))
+                        if score > best_score:
+                            best_score = score
+                            best = i
+    if best >= 0:
+        top = obj_z[best] + MODEL_TOP[obj_k[best]] + 0.12
+        if line_of_sight(obj_x[best], obj_y[best], top):
+            screen_point(obj_x[best], obj_y[best], top)
+            if sp_d > 0:
+                d = math.sqrt((obj_x[best] - px) ** 2 + (obj_y[best] - py) ** 2)
+                core_label = KIND_LABEL[obj_k[best]]
+                core_label_x = max(-200, min(200, sp_x))
+                core_label_y = max(-120, min(150, sp_y + 14))
+                core_label_size = 2 if d < 2.6 else 1
+                core_label_near = 1 if d < REACH else 0
+    # --- Gil: talk him down or send him away ---
+    e_down = 1 if key_pressed("e") else 0
+    q_down = 1 if key_pressed("q") else 0
+    if npc_gil >= 0 and npc_gil_result == 0 and obj_k[npc_gil] >= 0:
+        rx = obj_x[npc_gil] - px
+        ry = obj_y[npc_gil] - py
+        d = math.sqrt(rx * rx + ry * ry) + 0.001
+        if d < 2.0 and (rx * fx + ry * fy) / d > 0.85:
+            prompt = "[E] Talk him down   [Q] Tell him to leave"
+            core_label = "GIL"
+            screen_point(obj_x[npc_gil], obj_y[npc_gil], obj_z[npc_gil] + 1.95)
+            if sp_d > 0:
+                core_label_x = max(-200, min(200, sp_x))
+                core_label_y = max(-120, min(150, sp_y + 14))
+                core_label_size = 2
+                core_label_near = 1
+            if e_down == 1 and core_e_was == 0:
+                npc_calm(npc_gil)
+            elif q_down == 1 and core_q_was == 0:
+                npc_send_away(npc_gil)
+    core_e_was = e_down
+    core_q_was = q_down
+
+
+def core_draw():
+    """World-space label, drawn after the 3D view and before the HUD."""
+    if core_label != "" and game_state == "playing":
+        color = 0xFFC861 if core_label_near == 1 else 0xE8E8E0
+        draw_text_shadow(core_label, core_label_x - text_width(core_label, core_label_size) / 2,
+                         core_label_y, core_label_size, color, 0x101014)

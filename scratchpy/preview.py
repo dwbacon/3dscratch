@@ -46,13 +46,14 @@ PAGE = """<!doctype html>
 <body>
 <div id="bar">
   <strong>__TITLE__</strong>
-  <button id="go">Green flag</button>
   <button id="stop" class="stop">Stop</button>
   <label><input type="checkbox" id="sixty"> 60 fps mode</label>
   <span class="stat" id="fps">-- fps</span>
   <span class="stat" id="ms">-- ms/frame</span>
   <span class="stat" id="blocks">__BLOCKS__ blocks</span>
-  <span class="stat">live: reloads when files change</span>
+  <button id="restart">Restart game</button>
+  <button id="update" style="display:none;background:#b8860b">Update available - click to load</button>
+  <label><input type="checkbox" id="auto"> auto reload</label>
 </div>
 <div id="stage"></div>
 <div id="err"></div>
@@ -66,7 +67,9 @@ const stats = window.__scratchpy = {fps: 0, msPerFrame: 0, frames: 0, ready: fal
     s.setup();
     s.appendTo(document.getElementById('stage'));
     const vm = s.vm;
-    window.__vm = vm;   // for debugging from the console: __vm.runtime.targets ...
+    window.__vm = vm;
+    // crisp pen at the display's real resolution instead of an upscaled 480x360 layer
+    try { (s.renderer || vm.renderer).setUseHighQualityRender(true); } catch (e) {}   // for debugging from the console: __vm.runtime.targets ...
     vm.setCompilerOptions({enabled: true, warpTimer: false});
     const res = await fetch('project.sb3');
     if (!res.ok) throw new Error(await res.text());
@@ -84,20 +87,29 @@ const stats = window.__scratchpy = {fps: 0, msPerFrame: 0, frames: 0, ready: fal
         count = 0; work = 0; last = now;
       }
     });
-    document.getElementById('go').onclick = () => { s.greenFlag(); s.relativeInputElement?.focus?.(); };
     document.getElementById('stop').onclick = () => s.stopAll();
     document.getElementById('sixty').onchange = e => vm.setFramerate(e.target.checked ? 60 : 30);
     s.start();
     s.greenFlag();
     stats.ready = true;
-    // live reload: rebuild + restart whenever a source file changes
+    // updates: show a badge when sources change; reload only when the player wants
+    // (or automatically if "auto reload" is ticked). A reload always restarts the game.
     let version = await (await fetch('version')).text();
+    const badge = document.getElementById('update');
+    const auto = document.getElementById('auto');
+    auto.checked = localStorage.getItem('scratchpy_auto') === '1';
+    auto.onchange = () => { try { localStorage.setItem('scratchpy_auto', auto.checked ? '1' : '0'); } catch (e) {} };
+    badge.onclick = () => location.reload();
     setInterval(async () => {
       try {
         const v = await (await fetch('version')).text();
-        if (v !== version) { version = v; location.reload(); }
+        if (v !== version) {
+          if (auto.checked) { location.reload(); return; }
+          badge.style.display = 'inline-block';
+        }
       } catch (e) {}
-    }, 1500);
+    }, 2000);
+    document.getElementById('restart').onclick = () => { s.stopAll(); s.greenFlag(); };
   } catch (e) {
     stats.error = String(e && e.message || e);
     document.getElementById('err').textContent = stats.error;
@@ -121,6 +133,9 @@ def _source_version(source: Path) -> float:
                 except OSError:
                     pass
     return newest
+
+
+LAST_GOOD = {}
 
 
 def serve(source: Path, port: int = 8765, open_browser: bool = True) -> None:
@@ -158,8 +173,17 @@ def serve(source: Path, port: int = 8765, open_browser: bool = True) -> None:
                 compiler = SB3Compiler(embed_source=True)
                 try:
                     project = compiler.compile(source.read_text(encoding="utf-8"), filename=str(source))
-                except CompileError as e:
-                    self._send(500, e.format(compiler.sources).encode(), "text/plain; charset=utf-8")
+                except Exception as e:
+                    # mid-edit breakage: keep playing the last build that worked
+                    msg = e.format(compiler.sources) if isinstance(e, CompileError) else repr(e)
+                    cache = source.parent / ".preview_last_good.sb3"
+                    if not LAST_GOOD.get("sb3") and cache.exists():
+                        LAST_GOOD["sb3"] = cache.read_bytes()
+                    if LAST_GOOD.get("sb3"):
+                        print("build failed, serving last good build:\n" + msg)
+                        self._send(200, LAST_GOOD["sb3"], "application/octet-stream")
+                    else:
+                        self._send(500, msg.encode(), "text/plain; charset=utf-8")
                     return
                 import io
                 import zipfile
@@ -168,6 +192,11 @@ def serve(source: Path, port: int = 8765, open_browser: bool = True) -> None:
                     zf.writestr("project.json", json.dumps(project, separators=(",", ":")))
                     for name, content in compiler.asset_store.files.items():
                         zf.writestr(name, content)
+                LAST_GOOD["sb3"] = buf.getvalue()
+                try:
+                    (source.parent / ".preview_last_good.sb3").write_bytes(buf.getvalue())
+                except OSError:
+                    pass
                 self._send(200, buf.getvalue(), "application/octet-stream")
             else:
                 self._send(404, b"not found", "text/plain")

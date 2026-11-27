@@ -1,21 +1,25 @@
-"""First-person controller: mouse look, WASD with strafe, run, crouch, head bob.
-
-Scratch can't capture the mouse, so looking works like this:
-  * horizontal: the further the pointer is from the center, the faster you
-    turn (dead zone in the middle, full speed at the edges); arrows also turn
-  * vertical: the pointer height sets where you look (up/down), smoothed
+"""First-person controller: WASD to move (A/D strafe), arrow keys to look,
+Shift run, C crouch, Space jump, a very subtle head bob (<= 1 cm, no sway),
+footstep sounds by floor type. (Mouse look was removed by request.)
 """
 
 from world import *
+from audio import sfx
 
-DEAD_ZONE = 70                  # px around the center that doesn't turn
-TURN_MAX = 150                  # deg/s at the screen edge
+TURN_SPEED = 120                # deg/s at sensitivity 50
+PITCH_SPEED = 80
 PITCH_MAX = 42
+GRAVITY = 9.8
+JUMP_V = 2.97                   # sqrt(2 g h) for a 0.45 m jump
+STEP_LEN = 0.7                  # meters per footstep (walking)
+# footstep sound per cell type (LEGEND order); names are the audio module's contract
+STEP_SOUND = ["step_concrete" if ch in "=_,;IX#" else "step_carpet" if ch == "o" else
+              "step_tile" if ch in ".rSCMKRDGd" else "step_concrete" for ch in LEGEND]
 
 
 def player_init():
     global px, py, pz, yaw, pitch, cam_x, cam_y, cam_z, cam_yaw, horizon
-    global moving, running, crouching, noise, pl_bob, pl_speed
+    global moving, running, crouching, noise, pl_bob, pl_speed, pl_vz, pl_jz, airborne, pl_step
     px = SPOT_START_X
     py = SPOT_START_Y
     pz = EYE
@@ -27,6 +31,10 @@ def player_init():
     noise = 0
     pl_bob = 0
     pl_speed = 0
+    pl_vz = 0
+    pl_jz = 0
+    airborne = 0
+    pl_step = 0
     cam_x = px
     cam_y = py
     cam_z = pz
@@ -36,24 +44,22 @@ def player_init():
 
 def player_update():
     global px, py, pz, yaw, pitch, cam_x, cam_y, cam_z, cam_yaw, horizon
-    global moving, running, crouching, noise, pl_bob, pl_speed
+    global moving, running, crouching, noise, pl_bob, pl_speed, pl_vz, pl_jz, airborne, pl_step
     sens = set_sens / 50
-    # --- look ---
-    mx = mouse_x()
-    if abs(mx) > DEAD_ZONE:
-        edge = (abs(mx) - DEAD_ZONE) / (240 - DEAD_ZONE)
-        yaw += (1 if mx > 0 else -1) * edge * edge * TURN_MAX * sens * dt
+    # --- look: arrow keys ---
     if key_pressed("left arrow"):
-        yaw -= 110 * dt
+        yaw -= TURN_SPEED * sens * dt
     if key_pressed("right arrow"):
-        yaw += 110 * dt
-    target_pitch = max(-PITCH_MAX, min(PITCH_MAX, mouse_y() / 180 * PITCH_MAX * sens))
-    pitch += (target_pitch - pitch) * min(1, dt * 10)
-    # --- move ---
+        yaw += TURN_SPEED * sens * dt
+    if key_pressed("up arrow"):
+        pitch = min(PITCH_MAX, pitch + PITCH_SPEED * sens * dt)
+    if key_pressed("down arrow"):
+        pitch = max(-PITCH_MAX, pitch - PITCH_SPEED * sens * dt)
+    # --- move: WASD ---
     fwd = 0
-    if key_pressed("w") or key_pressed("up arrow"):
+    if key_pressed("w"):
         fwd += 1
-    if key_pressed("s") or key_pressed("down arrow"):
+    if key_pressed("s"):
         fwd -= 1
     side = 0
     if key_pressed("d"):
@@ -78,15 +84,38 @@ def player_update():
             px += mvx
         if walkable(px, py + mvy, RADIUS):
             py += mvy
-    # --- head bob and eye height ---
-    if moving == 1:
-        pl_bob += pl_speed * dt * 360 / 1.3      # one step cycle every ~0.65 m
+    # --- jump: simple ballistic hop, lands back on the floor ---
+    noise = 0
+    if airborne == 0 and key_pressed("space") and crouching == 0:
+        airborne = 1
+        pl_vz = JUMP_V
+    if airborne == 1:
+        pl_vz -= GRAVITY * dt
+        pl_jz += pl_vz * dt
+        if pl_jz <= 0:
+            pl_jz = 0
+            pl_vz = 0
+            airborne = 0
+            pl_step = 0
+            noise = 45
+            sfx(STEP_SOUND[TYPE[math.floor(py / CELL) * MAP_W + math.floor(px / CELL)]])
+    # --- footsteps: a sound every STEP_LEN meters on the ground ---
+    if moving == 1 and airborne == 0:
+        pl_bob += pl_speed * dt * 180 / STEP_LEN
+        pl_step += pl_speed * dt
+        if pl_step >= STEP_LEN * (1.25 if running == 1 else 1):
+            pl_step = 0
+            sfx(STEP_SOUND[TYPE[math.floor(py / CELL) * MAP_W + math.floor(px / CELL)]])
+    # --- eye height and a barely-there bob (one dip per step, <= 1 cm, no sway) ---
     target_z = CROUCH_EYE if crouching == 1 else EYE
     pz += (target_z - pz) * min(1, dt * 10)
-    bob = sind(pl_bob * 2) * 0.035 * min(1, pl_speed / WALK) if moving == 1 else 0
-    noise = 0 if moving == 0 else (60 if running == 1 else (8 if crouching == 1 else 25))
+    bob = 0
+    if moving == 1 and airborne == 0:
+        bob = -abs(sind(pl_bob)) * 0.009 * min(1, pl_speed / WALK)
+    if moving == 1:
+        noise = max(noise, 60 if running == 1 else (8 if crouching == 1 else 25))
     cam_x = px
     cam_y = py
-    cam_z = pz + bob
-    cam_yaw = yaw + sind(pl_bob) * 0.6 * min(1, pl_speed / WALK)
+    cam_z = pz + pl_jz + bob
+    cam_yaw = yaw
     horizon = -tand(pitch) * PROJ

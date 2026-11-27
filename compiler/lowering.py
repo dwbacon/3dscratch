@@ -182,13 +182,17 @@ class Renamer(ast.NodeTransformer):
 
 
 def localize(fn: ast.FunctionDef, prefix: str, is_proc: bool, protected: Set[str],
-             counts: Dict[str, int], proc: Optional[ProcInfo]) -> List[ast.stmt]:
+             counts: Dict[str, int], proc: Optional[ProcInfo], python_scoping: bool = False,
+             warnings: Optional[List[Tuple[str, ast.AST]]] = None,
+             shared_uses: Optional[Set[str]] = None) -> List[ast.stmt]:
     """Return a renamed deep copy of fn.body with function-local names prefixed.
 
-    A name is local when it is not protected (stage globals, string-referenced
-    names, `global` declarations) and either
-      * it is a for-loop target in this function, or
-      * this is a procedure and the name is used nowhere else in the sprite.
+    Plain `def` procedures follow Python (`python_scoping`): every name assigned
+    in the function is local unless declared `global` (or protected: stage
+    globals, UPPER_CASE constants, names referenced by string).
+    Event scripts and legacy @custom_block functions use the older DSL rule: a
+    name is local when it is a for-loop target, or (procedures) when it is used
+    nowhere else in the sprite.
     Parameters that are reassigned are copied into a local at entry.
     """
     body = copy.deepcopy(fn.body)
@@ -196,10 +200,28 @@ def localize(fn: ast.FunctionDef, prefix: str, is_proc: bool, protected: Set[str
     blocked = protected | use.declared_global
     params = set(proc.params) if proc else set()
     mapping: Dict[str, str] = {}
+    # Lists are sprite-level objects in Scratch. `items = []` inside a setup function
+    # that other functions use is the shared list (in CPython that code would raise
+    # NameError anyway, so no valid program changes meaning).
+    list_assigned: Set[str] = set()
+    for n in ast.walk(ast.Module(body=body, type_ignores=[])):
+        if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name):
+            v = n.value
+            if isinstance(v, (ast.List, ast.ListComp)) or (
+                    isinstance(v, ast.BinOp) and isinstance(v.op, ast.Mult)
+                    and (isinstance(v.left, ast.List) or isinstance(v.right, ast.List))):
+                list_assigned.add(n.targets[0].id)
     for name in use.all:
         if name in blocked or name in params:
             continue
-        if name in use.for_targets or (is_proc and counts.get(name, 0) <= 1):
+        if python_scoping and name in list_assigned and counts.get(name, 0) > 1:
+            continue
+        if python_scoping and name in use.stored:
+            mapping[name] = f"{prefix}.{name}"
+            if warnings is not None and shared_uses is not None and name in shared_uses \
+                    and name not in use.for_targets:
+                warnings.append((name, fn))
+        elif name in use.for_targets or (is_proc and not python_scoping and counts.get(name, 0) <= 1):
             mapping[name] = f"{prefix}.{name}"
     entry: List[ast.stmt] = []
     if proc:

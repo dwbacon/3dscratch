@@ -1,20 +1,1101 @@
-"""Interaction and jobs (agent F). Stub."""
+"""Interaction and jobs (agent F). See DESIGN.md sections 4-6.
+
+Controls handled here: E interact, Q drop / put down, R or left click use the
+held item / attack, F flashlight (act 3). Space is jump (player.py).
+
+Targeting: every frame `task_find_target()` picks the object or named spot
+nearest to the view center within reach (angle to yaw/pitch + distance, with a
+wall check) and sets `task_tk` (target kind) / `task_to` (object id or -1) and
+the global `prompt`.
+
+Target kinds: 4..20 = object kinds (DESIGN 5); 100+ = spots (TS_*); 200+ =
+extra spots other modules add with `task_add_spot(x, y, z, label)`.
+Before any of our own E handling we call `story_on_interact(kind, obj)`; if it
+returns 1 the story handled it (phone, notes, the front door during the shift).
+
+Public API
+  tasks_init(), tasks_update(), task_done(name) -> 1/0
+  task_spawn_spill(x, y)          make the soda spill (decal) appear
+  task_add_spot(x, y, z, label)   extra interactable spot -> kind id (200+)
+  task_spawn_photo()              put Danny's photo on the back-room shelf
+Globals (owner: tasks): held, prompt, tiredness, health, flashlight_on,
+  task_restock_fill (0..6), task_debug, task_cctv_on, task_cctv_cam,
+  task_flash_batt (0..100), task_checkout_on, task_checkout_items,
+  task_checkout_total, task_has_flashlight, task_tk, task_to, task_sim
+"""
 
 from world import *
 
+# --- tuning ------------------------------------------------------------------------
+TASK_REACH = 1.6
+TASK_SPILL_REACH = 2.1          # the mop is long
+TASK_HIT_REACH = 1.2
+TASK_BREW_TIME = 4.0
+TASK_SIPS = 3
+TASK_SIP_REST = 15              # tiredness per sip
+TASK_TIRED_RATE = 0.12          # tiredness per second
+TASK_BOX_ITEMS = 6
+TASK_DIPS_PER_FILL = 3
+TASK_STROKES_PER_DIP = 4
+TASK_STROKE_CLEAN = 11          # spill opacity removed per wet stroke
+TASK_SPILL_ALPHA = 90
+TASK_SPILL_CLOCK = 999999       # disabled by the integrator: the story triggers the spill (task_spawn_spill)
+TASK_FLASH_DRAIN = 0.4          # battery % per second
+TASK_BREAKER_TIME = 90          # seconds of power after a reset (story may cut it again)
+TASK_CCTV_PITCH = -24
+SOIL_RGB = 0x5A2E14             # soda
+STREAK_RGB = 0x8C9CA4           # wet streaks
+N_STREAKS = 8
+
+# spot kinds
+TS_SINK = 100
+TS_DOOR = 101                   # 101..105 = door 0..4
+TS_SHELF = 106
+TS_MOPRACK = 107
+TS_SPILL = 108
+TS_EXTRA = 200
+
+# kinds (DESIGN 5)
+K_CUSTOMER, K_RAY, K_BODY, K_COP = 0, 1, 2, 3
+K_MOP, K_BUCKET, K_COFFEE_MACHINE, K_CUP, K_REGISTER, K_BOX, K_TRASHCAN = 4, 5, 6, 7, 8, 9, 10
+K_PUMP, K_MONITOR, K_PHONE, K_CAR, K_BAG, K_DUMPSTER, K_PHOTO = 11, 12, 13, 14, 15, 16, 17
+K_PUNCH_CLOCK, K_BREAKER, K_SIGN = 18, 19, 20
+
+# aim height (m above obj_z) per kind 4..20
+TASK_KIND_H = [0.9, 0.4, 0.3, 0.06, 0.2, 0.15, 0.6, 1.2, 0.2, 0.05, 0.8, 0.3, 1.0, 0.1, 0.15, 0.3, 0.15]
+
+# doors used with set_door(id, open): 0 front, 1 sales floor -> back room, 2 office,
+# 3 restroom, 4 back exit. (Assumed ids; engine owns the real DOOR_CELLS order.)
+TASK_DOOR_X = [SPOT_FRONT_DOOR_X, SPOT_BACK_DOOR_X, SPOT_OFFICE_DOOR_X, SPOT_RESTROOM_DOOR_X, SPOT_EXIT_X]
+TASK_DOOR_Y = [SPOT_FRONT_DOOR_Y, SPOT_BACK_DOOR_Y, SPOT_OFFICE_DOOR_Y, SPOT_RESTROOM_DOOR_Y, SPOT_EXIT_Y]
+TASK_DOOR_NAMES = ["front door", "door", "office door", "restroom door", "back exit"]
+DOOR_FRONT, DOOR_BACK, DOOR_OFFICE, DOOR_RESTROOM, DOOR_EXIT = 0, 1, 2, 3, 4
+
+TASK_NAMES = ["clock_in", "coffee", "restock", "mop", "checkout", "trash", "lock_up", "breaker"]
+
+TASK_ITEM_NAMES = ["Coffee", "Chips", "Soda 20oz", "Gum", "Jerky", "Candy bar", "Energy drink",
+                   "Motor oil", "Water", "Hot dog", "Lighter", "Aspirin", "Cigarettes", "Lottery"]
+TASK_ITEM_CENTS = [189, 249, 229, 129, 699, 159, 349, 899, 179, 199, 249, 599, 1049, 200]
+
+# viewmodel kinds (3D agent's VM_MODELS from 60, models_vm.py; switch to its named
+# constants once they exist). -1 = no hands on screen.
+TVM_REACH, TVM_MOP, TVM_CUP, TVM_BOX, TVM_BAG, TVM_FLASH, TVM_PHOTO, TVM_BUCKET, TVM_FIST = 60, 61, 62, 63, 64, 65, 66, 67, 68
+TASK_VM_HELD = ["mop", "cup", "box", "bag", "flashlight", "photo", "bucket"]
+TASK_VM_KIND = [TVM_MOP, TVM_CUP, TVM_BOX, TVM_BAG, TVM_FLASH, TVM_PHOTO, TVM_BUCKET]
+TASK_VM_SLIDE = 6.0             # show/hide speed (1/s)
+TASK_VM_DROP = 0.45             # meters below the frame when hidden
+
+# K_WET_SIGN from models_env.py (MODELS.md); -1 until it lands
+TASK_WET_SIGN_KIND = 34         # K_WET_SIGN (models_env.py)
+
+CCTV_NAMES = ["PUMPS", "SALES FLOOR", "BACK ROOM", "ALLEY"]
+
 
 def tasks_init():
-    global held, prompt, tiredness, health, flashlight_on
+    global held, prompt, tiredness, health, flashlight_on, task_debug, task_sim
+    global task_tk, task_to, task_held_obj, task_act_t, task_cool, task_restock_fill
+    global task_act_len, task_act_kind, task_vm_cur, task_vm_show, task_wet_sign
+    global vm_kind, vm_fwd, vm_left, vm_up, vm_yaw, vm_pitch
+    global task_cup_obj, task_cup_sips, task_brew_t, task_brew_cup, task_cup_ready
+    global task_bucket_water, task_mop_wet, task_spill_dec, task_spill_x, task_spill_y, task_streak_i
+    global task_bags_dumped, task_co_state, task_co_npc, task_co_n, task_co_scanned, task_co_cents, task_co_t
+    global task_checkout_on, task_checkout_items, task_checkout_total, task_checkouts
+    global task_sign_closed, task_door_locked, task_drawer_counted, task_count_t
+    global task_flash_batt, task_has_flashlight, task_power_t, task_cctv_on, task_cctv_cam
+    global task_cv_px, task_cv_py, task_cv_yaw, task_cv_pitch, task_photo_obj, task_mop_back
+    global task_ke, task_kq, task_kr, task_kf, task_ka, task_kd, task_kx
+    global task_o_register, task_o_coffee, task_o_cups, task_o_mop, task_o_bucket, task_o_monitor
+    global task_o_phone, task_o_punch, task_o_breaker, task_o_sign, task_o_dumpster, task_o_can1, task_o_can2
     held = ""
     prompt = ""
     tiredness = 20
     health = 100
     flashlight_on = 0
+    task_debug = ""
+    task_sim = ""
+    task_tk = -1
+    task_to = -1
+    task_held_obj = -1
+    task_act_t = 0
+    task_act_len = 1
+    task_act_kind = ""
+    task_cool = 0
+    task_vm_cur = -1
+    task_vm_show = 0
+    task_wet_sign = -1
+    vm_kind = -1
+    vm_fwd = 0
+    vm_left = 0
+    vm_up = 0
+    vm_yaw = 0
+    vm_pitch = 0
+    task_restock_fill = 0
+    task_cup_obj = -1
+    task_cup_sips = 0
+    task_brew_t = 0
+    task_brew_cup = -1
+    task_cup_ready = 0
+    task_bucket_water = 0
+    task_mop_wet = 0
+    task_spill_dec = -1
+    task_spill_x = SPOT_SPILL_X
+    task_spill_y = SPOT_SPILL_Y
+    task_streak_i = 0
+    task_bags_dumped = 0
+    task_co_state = 0
+    task_co_npc = -1
+    task_co_n = 0
+    task_co_scanned = 0
+    task_co_cents = 0
+    task_co_t = 0
+    task_checkout_on = 0
+    task_checkout_items = ""
+    task_checkout_total = ""
+    task_checkouts = 0
+    task_sign_closed = 0
+    task_door_locked = 0
+    task_drawer_counted = 0
+    task_count_t = 0
+    task_flash_batt = 100
+    task_has_flashlight = 0
+    task_power_t = 0
+    task_cctv_on = 0
+    task_cctv_cam = 0
+    task_cv_px = 0
+    task_cv_py = 0
+    task_cv_yaw = 0
+    task_cv_pitch = 0
+    task_photo_obj = -1
+    task_mop_back = 1
+    task_ke = 1             # treat keys as held at start so nothing fires on frame 1
+    task_kq = 1
+    task_kr = 1
+    task_kf = 1
+    task_ka = 1
+    task_kd = 1
+    task_kx = 1
+    task_flags = [0] * len(TASK_NAMES)
+    task_boxes = []
+    task_box_n = []
+    task_bags = []
+    task_co_list = []
+    task_streaks = []
+    task_xs_x = []
+    task_xs_y = []
+    task_xs_z = []
+    task_xs_label = []
+    # --- props at their spots ---
+    task_o_register = task_spawn(K_REGISTER, SPOT_REGISTER_X, SPOT_REGISTER_Y, SPOT_REGISTER_Z, 270)
+    task_o_phone = task_spawn(K_PHONE, SPOT_PHONE_X, SPOT_PHONE_Y, SPOT_PHONE_Z, 270)
+    task_o_coffee = task_spawn(K_COFFEE_MACHINE, SPOT_COFFEE_X, SPOT_COFFEE_Y, SPOT_COFFEE_Z, 0)
+    task_o_cups = task_spawn(K_CUP, SPOT_CUPS_X, SPOT_CUPS_Y, SPOT_COFFEE_Z, 0)
+    obj_pose[task_o_cups] = 1
+    task_o_mop = task_spawn(K_MOP, SPOT_MOP_X, SPOT_MOP_Y, 0, 90)
+    task_o_bucket = task_spawn(K_BUCKET, SPOT_MOP_X + 0.45, SPOT_MOP_Y + 0.1, 0, 90)
+    obj_c1[task_o_bucket] = 4
+    for b in range(3):
+        o = task_spawn(K_BOX, SPOT_PALLET_X - 0.25 + b * 0.25, SPOT_PALLET_Y - 0.2 + (b % 2) * 0.35,
+                       task_floor_z(SPOT_PALLET_X, SPOT_PALLET_Y), b * 25)
+        task_boxes.append(o)
+        task_box_n.append(TASK_BOX_ITEMS)
+    task_o_can1 = task_spawn(K_TRASHCAN, SPOT_TRASH_FRONT_X, SPOT_TRASH_FRONT_Y, 0, 90)
+    obj_pose[task_o_can1] = 1
+    task_o_can2 = task_spawn(K_TRASHCAN, SPOT_TRASH_COUNTER_X, SPOT_TRASH_COUNTER_Y, 0, 90)
+    obj_pose[task_o_can2] = 1
+    for p in range(len(PUMP_X)):
+        task_spawn(K_PUMP, PUMP_X[p], PUMP_Y[p], 0.15, 90)
+    task_o_monitor = task_spawn(K_MONITOR, SPOT_CCTV_X, SPOT_CCTV_Y, SPOT_CCTV_Z, 90)
+    task_o_punch = task_spawn(K_PUNCH_CLOCK, SPOT_PUNCH_X, SPOT_PUNCH_Y, SPOT_PUNCH_Z - 0.15, 0)
+    task_o_breaker = task_spawn(K_BREAKER, SPOT_BREAKER_X, SPOT_BREAKER_Y, SPOT_BREAKER_Z - 0.3, 180)
+    task_o_sign = task_spawn(K_SIGN, SPOT_SIGN_X, SPOT_SIGN_Y, 1.5, 270)
+    task_o_dumpster = task_spawn(K_DUMPSTER, SPOT_DUMPSTER_X, SPOT_DUMPSTER_Y, 0, 270)
 
 
-def tasks_update():
-    pass
+def task_spawn(kind, x, y, z, yaw):
+    i = spawn_obj(kind, x, y, yaw)
+    obj_z[i] = z
+    return i
+
+
+def task_floor_z(x, y):
+    """Top of whatever stands at (x, y): floor 0, counter 1.0, pallet ... (<= 1.3 m)."""
+    gx = math.floor(x / CELL)
+    gy = math.floor(y / CELL)
+    if gx < 0 or gy < 0 or gx >= MAP_W or gy >= MAP_H:
+        return 0
+    lo = LO[gy * MAP_W + gx]
+    if lo > 1.3:
+        return 0
+    return lo
 
 
 def task_done(name):
+    if name in TASK_NAMES:
+        return task_flags[TASK_NAMES.index(name)]
     return 0
+
+
+def task_finish(name):
+    if task_flags[TASK_NAMES.index(name)] == 0:
+        task_flags[TASK_NAMES.index(name)] = 1
+        ui_notify("Done: " + name)
+
+
+def task_add_spot(x, y, z, label):
+    task_xs_x.append(x)
+    task_xs_y.append(y)
+    task_xs_z.append(z)
+    task_xs_label.append(label)
+    return TS_EXTRA + len(task_xs_x) - 1
+
+
+def task_spawn_spill(x, y):
+    global task_spill_dec, task_spill_x, task_spill_y, task_wet_sign
+    if task_spill_dec >= 0:
+        dec_a[task_spill_dec] = TASK_SPILL_ALPHA
+        dec_r[task_spill_dec] = 0.6
+        return
+    task_spill_x = x
+    task_spill_y = y
+    task_spill_dec = add_decal(x, y, 0.6, SOIL_RGB, TASK_SPILL_ALPHA)
+    if TASK_WET_SIGN_KIND >= 0 and task_wet_sign == -1:
+        task_wet_sign = task_spawn(TASK_WET_SIGN_KIND, x + 0.9, y - 0.4, 0, 200)
+
+
+def task_spawn_photo():
+    global task_photo_obj
+    if task_photo_obj == -1:
+        task_photo_obj = task_spawn(K_PHOTO, SPOT_PHOTO_X, SPOT_PHOTO_Y, SPOT_PHOTO_Z, 0)
+
+
+def task_show_checkout(items_text, total_text):
+    """Checkout list for the UI. INTEGRATOR: add `ui_show_checkout(items_text, total_text)`
+    here once ui.py has it (ui is imported before tasks, so no fallback stub here)."""
+    global task_checkout_items, task_checkout_total
+    task_checkout_items = items_text
+    task_checkout_total = total_text
+    ui_show_checkout(items_text, total_text)
+
+
+def task_money(cents):
+    c = cents % 100
+    return "$" + str(math.floor(cents / 100)) + ("." if c >= 10 else ".0") + str(c)
+
+
+# --- input ------------------------------------------------------------------------------
+
+def task_read_keys():
+    """Edge-triggered keys: sets task_pe/task_pq/task_pr/task_pf/task_pa/task_pd/task_px to 1 on the frame a key goes down."""
+    global task_ke, task_kq, task_kr, task_kf, task_ka, task_kd, task_kx
+    global task_pe, task_pq, task_pr, task_pf, task_pa, task_pd, task_px
+    k = 1 if key_pressed("e") or task_sim == "e" else 0
+    task_pe = 1 if k == 1 and task_ke == 0 else 0
+    task_ke = k
+    k = 1 if key_pressed("q") or task_sim == "q" else 0
+    task_pq = 1 if k == 1 and task_kq == 0 else 0
+    task_kq = k
+    k = 1 if key_pressed("r") or mouse_down() or task_sim == "r" else 0
+    task_pr = 1 if k == 1 and task_kr == 0 else 0
+    task_kr = k
+    k = 1 if key_pressed("f") or task_sim == "f" else 0
+    task_pf = 1 if k == 1 and task_kf == 0 else 0
+    task_kf = k
+    k = 1 if key_pressed("a") or key_pressed("left arrow") or task_sim == "a" else 0
+    task_pa = 1 if k == 1 and task_ka == 0 else 0
+    task_ka = k
+    k = 1 if key_pressed("d") or key_pressed("right arrow") or task_sim == "d" else 0
+    task_pd = 1 if k == 1 and task_kd == 0 else 0
+    task_kd = k
+    k = 1 if key_pressed("escape") or task_sim == "x" else 0
+    task_px = 1 if k == 1 and task_kx == 0 else 0
+    task_kx = k
+
+
+# --- targeting ------------------------------------------------------------------------
+
+def task_score(x, y, z, reach):
+    """Score of a target point (lower = better), or 9999 if out of reach / view / behind a wall."""
+    dx = x - px
+    dy = y - py
+    d = math.sqrt(dx * dx + dy * dy)
+    if d > reach:
+        return 9999
+    ang = (atan2d(dy, dx) - yaw + 540) % 360 - 180
+    tol = 8 + atand(0.3 / max(d, 0.2))
+    if abs(ang) > tol:
+        return 9999
+    v = atan2d(z - pz, d) - pitch
+    if abs(v) > 30 + tol:
+        return 9999
+    # walls between us and the target (full-height cells only)
+    if d > 0.5:
+        for s in range(1, 4):
+            gx = math.floor((px + dx * s / 4) / CELL)
+            gy = math.floor((py + dy * s / 4) / CELL)
+            if LO[gy * MAP_W + gx] > 2.4:
+                return 9999
+    return abs(ang) + abs(v) * 0.4 + d * 6
+
+
+def task_find_target():
+    global task_tk, task_to
+    best = 9999
+    task_tk = -1
+    task_to = -1
+    for i in range(len(obj_k)):
+        k = obj_k[i]
+        if k >= 4 and k != K_PUMP and k != K_CAR and obj_hide[i] == 0 and i != task_brew_cup:
+            s = task_score(obj_x[i], obj_y[i], obj_z[i] + TASK_KIND_H[k - 4], TASK_REACH)
+            if s < best:
+                best = s
+                task_tk = k
+                task_to = i
+    s = task_score(SPOT_SINK_X, SPOT_SINK_Y, 0.9, TASK_REACH)
+    if s < best:
+        best = s
+        task_tk = TS_SINK
+        task_to = -1
+    for dd in range(len(TASK_DOOR_X)):
+        s = task_score(TASK_DOOR_X[dd], TASK_DOOR_Y[dd], 1.2, TASK_REACH) + 4
+        if s < best:
+            best = s
+            task_tk = TS_DOOR + dd
+            task_to = -1
+    s = task_score(SPOT_RESTOCK_X, SPOT_RESTOCK_Y, SPOT_RESTOCK_Z, TASK_REACH)
+    if s < best:
+        best = s
+        task_tk = TS_SHELF
+        task_to = -1
+    if held == "mop" and task_mop_back == 0:
+        s = task_score(SPOT_MOP_X, SPOT_MOP_Y, 0.8, TASK_REACH)
+        if s < best:
+            best = s
+            task_tk = TS_MOPRACK
+            task_to = -1
+    if task_spill_dec >= 0:
+        if dec_a[task_spill_dec] > 0:
+            s = task_score(task_spill_x, task_spill_y, 0, TASK_SPILL_REACH)
+            if held == "mop":
+                s = s * 0.5         # while mopping, the spill wins over things around it
+            if s < best:
+                best = s
+                task_tk = TS_SPILL
+                task_to = -1
+    for j in range(len(task_xs_x)):
+        s = task_score(task_xs_x[j], task_xs_y[j], task_xs_z[j], TASK_REACH)
+        if s < best:
+            best = s
+            task_tk = TS_EXTRA + j
+            task_to = -1
+
+
+def task_near_clerk():
+    dx = px - SPOT_CLERK_X
+    dy = py - SPOT_CLERK_Y
+    return 1 if dx * dx + dy * dy < 1.0 else 0
+
+
+def task_prompt_for(k, o):
+    """Prompt text for target kind k / object o given what we hold."""
+    if k == K_MOP:
+        return "[E] Pick up mop" if held == "" else "Hands full  [Q] put down"
+    if k == K_BUCKET:
+        if held == "mop":
+            if task_bucket_water > 0:
+                return "[E] Dip the mop" + (" (it's wet)" if task_mop_wet > 0 else "")
+            return "Bucket is empty - fill it at the sink"
+        if held == "":
+            return "[E] Pick up bucket" + (" (water)" if task_bucket_water > 0 else " (empty)")
+        return "Mop bucket"
+    if k == K_COFFEE_MACHINE:
+        if task_brew_t > 0:
+            return "Brewing... " + str(math.ceil(task_brew_t))
+        if task_cup_ready == 1:
+            return "[E] Take your coffee" if held == "" else "Coffee's ready - free your hands"
+        if held == "cup":
+            if task_cup_sips == 0:
+                return "[E] Put the cup under the machine"
+            return "[R] Drink"
+        return "Coffee machine - grab a cup first"
+    if k == K_CUP:
+        if obj_pose[o] == 1:
+            if held == "":
+                return "[E] Take a cup"
+            return "Cups"
+        return "[E] Pick up cup" if held == "" else "Cup"
+    if k == K_REGISTER:
+        return task_register_prompt()
+    if k == K_BOX:
+        return "[E] Pick up stock box" if held == "" else "Stock box"
+    if k == K_TRASHCAN:
+        if obj_pose[o] == 1:
+            return "[E] Take out the trash bag" if held == "" else "Trash can"
+        return "Trash can (empty)"
+    if k == K_MONITOR:
+        return "[E] Watch the cameras"
+    if k == K_PHONE:
+        return "[E] Phone"
+    if k == K_BAG:
+        return "[E] Pick up trash bag" if held == "" else "Trash bag"
+    if k == K_DUMPSTER:
+        if held == "bag":
+            return "[E] Throw the bag in"
+        return "Dumpster"
+    if k == K_PHOTO:
+        return "[E] Take the photo" if held == "" else "A framed photo"
+    if k == K_PUNCH_CLOCK:
+        if task_done("clock_in") == 0:
+            return "[E] Clock in"
+        return "Punch clock - you're clocked in"
+    if k == K_BREAKER:
+        if power_on == 0 or light_level >= 2:
+            return "[E] Reset the breaker"
+        return "Breaker panel"
+    if k == K_SIGN:
+        if obj_pose[o] == 1:
+            return "Sign: CLOSED"
+        if act >= 2:
+            return "[E] Flip the sign to CLOSED"
+        return "Sign: OPEN"
+    if k == TS_SINK:
+        if held == "bucket":
+            if task_bucket_water < TASK_DIPS_PER_FILL:
+                return "[E] Fill the bucket"
+            return "Bucket is full"
+        return "Utility sink"
+    if k >= TS_DOOR and k < TS_DOOR + 5:
+        dd = k - TS_DOOR
+        if dd == DOOR_FRONT and act >= 2:
+            if task_door_locked == 1:
+                return "Front door: locked"
+            return "[E] Lock the front door"
+        if door_open[dd] == 1:
+            return "[E] Close " + TASK_DOOR_NAMES[dd]
+        return "[E] Open " + TASK_DOOR_NAMES[dd]
+    if k == TS_SHELF:
+        if task_restock_fill >= TASK_BOX_ITEMS:
+            return "Shelf is stocked"
+        if held == "box":
+            return "[E] Stock the shelf (" + str(task_restock_fill) + "/6)"
+        return "Empty shelf slot - bring a stock box"
+    if k == TS_MOPRACK:
+        return "[E] Put the mop back"
+    if k == TS_SPILL:
+        if held == "mop":
+            if task_mop_wet > 0:
+                return "[R] Mop the spill"
+            return "The mop is dry - dip it in the bucket"
+        return "Sticky soda spill - get the mop and bucket"
+    if k >= TS_EXTRA:
+        return task_xs_label[k - TS_EXTRA]
+    return ""
+
+
+def task_register_prompt():
+    if task_co_state == 1:
+        return "[R] Scan item " + str(task_co_scanned + 1) + "/" + str(task_co_n)
+    if task_co_state == 2:
+        return "[E] Take payment " + task_money(task_co_cents)
+    if task_co_state == 3:
+        return "Drawer open..."
+    if task_count_t > 0:
+        return "Counting the drawer..."
+    if npc_waiting_at_register() >= 0:
+        if task_near_clerk() == 1:
+            return "[E] Ring up customer"
+        return "Customer waiting - go behind the counter"
+    if act >= 2 and task_drawer_counted == 0:
+        if task_near_clerk() == 1:
+            return "[E] Count the drawer"
+        return "Register - go behind the counter"
+    return "Register"
+
+
+# --- interact (E) ---------------------------------------------------------------
+
+def task_pick(o, what, sound):
+    global held, task_held_obj, task_act_t
+    held = what
+    task_held_obj = o
+    if o >= 0:
+        obj_hide[o] = 1
+    task_act_t = 0
+    sfx(sound)
+
+
+def task_act(kind, length):
+    """Start a short hand animation (viewmodel): reach, punch, stroke, drink, dip, place."""
+    global task_act_t, task_act_len, task_act_kind
+    task_act_kind = kind
+    task_act_t = length
+    task_act_len = length
+
+
+def task_interact(k, o):
+    global held, task_held_obj, task_cup_obj, task_cup_sips, task_brew_t, task_brew_cup, task_cup_ready
+    global task_bucket_water, task_mop_wet, task_restock_fill, task_bags_dumped, task_act_t
+    global task_sign_closed, task_door_locked, task_mop_back
+    sk = k
+    if k == TS_DOOR + DOOR_FRONT:
+        sk = "front_door"
+    if story_on_interact(sk, o) == 1:
+        return
+    if k == K_MOP:
+        if held == "":
+            task_pick(o, "mop", "pickup")
+            task_mop_back = 0
+    elif k == K_BUCKET:
+        if held == "mop":
+            if task_bucket_water > 0:
+                task_bucket_water -= 1
+                task_mop_wet = TASK_STROKES_PER_DIP
+                task_act("dip", 0.45)
+                sfx("mop_dip")
+                if task_bucket_water == 0:
+                    obj_c1[o] = 4
+        elif held == "":
+            task_pick(o, "bucket", "pickup")
+    elif k == K_COFFEE_MACHINE:
+        if task_cup_ready == 1 and held == "" and task_brew_t <= 0:
+            task_pick(task_brew_cup, "cup", "pickup")
+            task_cup_obj = task_brew_cup
+            task_brew_cup = -1
+            task_cup_ready = 0
+            task_cup_sips = TASK_SIPS
+        elif held == "cup" and task_cup_sips == 0 and task_brew_t <= 0 and task_cup_ready == 0:
+            # place the cup on the drip plate
+            task_brew_cup = task_held_obj
+            obj_x[task_brew_cup] = SPOT_COFFEE_X + 0.1 * cosd(obj_yaw[o])
+            obj_y[task_brew_cup] = SPOT_COFFEE_Y + 0.1 * sind(obj_yaw[o])
+            obj_z[task_brew_cup] = SPOT_COFFEE_Z + 0.03
+            obj_hide[task_brew_cup] = 0
+            held = ""
+            task_held_obj = -1
+            task_brew_t = TASK_BREW_TIME
+            sfx("coffee_brew")
+    elif k == K_CUP:
+        if held == "":
+            if obj_pose[o] == 1:
+                if task_cup_obj >= 0 and task_cup_obj != task_brew_cup:
+                    free_obj(task_cup_obj)      # only one loose cup at a time
+                task_cup_obj = task_spawn(K_CUP, obj_x[o], obj_y[o], obj_z[o], 0)
+                task_cup_sips = 0
+                task_pick(task_cup_obj, "cup", "pickup")
+            else:
+                task_pick(o, "cup", "pickup")
+    elif k == K_REGISTER:
+        task_register_interact(o)
+    elif k == K_BOX:
+        if held == "":
+            task_pick(o, "box", "box_pickup")
+    elif k == K_TRASHCAN:
+        if held == "" and obj_pose[o] == 1:
+            obj_pose[o] = 0
+            b = task_spawn(K_BAG, obj_x[o], obj_y[o], 0, 0)
+            task_bags.append(b)
+            task_pick(b, "bag", "bag_rustle")
+    elif k == K_MONITOR:
+        task_cctv_enter()
+    elif k == K_PHONE:
+        ui_notify("Nobody on the line.")
+    elif k == K_BAG:
+        if held == "":
+            task_pick(o, "bag", "bag_rustle")
+    elif k == K_DUMPSTER:
+        if held == "bag":
+            free_obj(task_held_obj)
+            held = ""
+            task_held_obj = -1
+            task_bags_dumped += 1
+            sfx("dumpster_lid")
+            if task_bags_dumped >= 2:
+                task_finish("trash")
+    elif k == K_PHOTO:
+        if held == "":
+            task_pick(o, "photo", "pickup")
+    elif k == K_PUNCH_CLOCK:
+        if task_done("clock_in") == 0:
+            sfx("punch_clock")
+            task_finish("clock_in")
+    elif k == K_BREAKER:
+        if power_on == 0 or light_level >= 2:
+            task_breaker_reset()
+    elif k == K_SIGN:
+        if act >= 2 and obj_pose[o] == 0:
+            obj_pose[o] = 1
+            task_sign_closed = 1
+            sfx("sign_flip")
+            task_check_lockup()
+    elif k == TS_SINK:
+        if held == "bucket" and task_bucket_water < TASK_DIPS_PER_FILL:
+            task_bucket_water = TASK_DIPS_PER_FILL
+            obj_c1[task_held_obj] = 0
+            task_act("dip", 0.6)
+            sfx("bucket_fill")
+    elif k >= TS_DOOR and k < TS_DOOR + 5:
+        task_door_interact(k - TS_DOOR)
+    elif k == TS_SHELF:
+        if held == "box" and task_restock_fill < TASK_BOX_ITEMS:
+            task_stock_item()
+    elif k == TS_MOPRACK:
+        if held == "mop":
+            obj_x[task_held_obj] = SPOT_MOP_X
+            obj_y[task_held_obj] = SPOT_MOP_Y
+            obj_z[task_held_obj] = 0
+            obj_hide[task_held_obj] = 0
+            held = ""
+            task_held_obj = -1
+            task_mop_back = 1
+            sfx("drop")
+
+
+def task_door_interact(dd):
+    global task_door_locked
+    if dd == DOOR_FRONT and act >= 2:
+        if task_door_locked == 0:
+            set_door(DOOR_FRONT, 0)
+            task_door_locked = 1
+            sfx("door_lock")
+            task_check_lockup()
+        return
+    if door_open[dd] == 1:
+        set_door(dd, 0)
+        sfx("door_close")
+    else:
+        set_door(dd, 1)
+        sfx("door_open")
+
+
+def task_stock_item():
+    global task_restock_fill, held, task_held_obj, task_act_t
+    bi = task_boxes.index(task_held_obj)
+    task_box_n[bi] -= 1
+    task_restock_fill += 1
+    task_act("place", 0.3)
+    sfx("shelf_place")
+    if task_restock_fill >= TASK_BOX_ITEMS:
+        task_finish("restock")
+    if task_box_n[bi] <= 0:
+        # empty box: flatten it and toss it
+        free_obj(task_held_obj)
+        task_boxes[bi] = -1
+        held = ""
+        task_held_obj = -1
+
+
+def task_check_lockup():
+    if task_sign_closed == 1 and task_door_locked == 1 and task_drawer_counted == 1:
+        task_finish("lock_up")
+
+
+def task_breaker_reset():
+    global task_power_t
+    task_power_t = TASK_BREAKER_TIME
+    sfx("breaker")
+    story_power_restored()          # story owns power_on / light_level
+    task_finish("breaker")
+
+
+# --- checkout -------------------------------------------------------------------
+
+def task_register_interact(o):
+    global task_co_state, task_co_npc, task_co_n, task_co_scanned, task_co_cents, task_co_t
+    global task_checkout_on, task_count_t
+    if task_co_state == 0:
+        n = npc_waiting_at_register()
+        if n >= 0 and task_near_clerk() == 1:
+            task_co_npc = n
+            task_co_n = random.randint(1, 4)
+            task_co_scanned = 0
+            task_co_cents = 0
+            task_co_list.clear()
+            for j in range(task_co_n):
+                task_co_list.append(random.randint(0, len(TASK_ITEM_NAMES) - 1))
+            task_co_state = 1
+            task_checkout_on = 1
+            task_show_checkout("", "$0.00")
+        elif n < 0 and act >= 2 and task_drawer_counted == 0 and task_near_clerk() == 1 and task_count_t <= 0:
+            task_count_t = 3
+            obj_pose[o] = 1
+            sfx("register_drawer")
+    elif task_co_state == 2:
+        task_co_state = 3
+        task_co_t = 1.0
+        obj_pose[o] = 1
+        sfx("register_drawer")
+
+
+def task_scan_item():
+    global task_co_scanned, task_co_cents, task_co_state, task_act_t
+    it = task_co_list[task_co_scanned]
+    task_co_cents += TASK_ITEM_CENTS[it]
+    task_co_scanned += 1
+    task_act("place", 0.2)
+    sfx("scanner_beep")
+    text = ""
+    for j in range(task_co_scanned):
+        text = text + TASK_ITEM_NAMES[task_co_list[j]] + "  " + task_money(TASK_ITEM_CENTS[task_co_list[j]]) + "\n"
+    task_show_checkout(text, "TOTAL " + task_money(task_co_cents))
+    if task_co_scanned >= task_co_n:
+        task_co_state = 2
+
+
+def task_checkout_update():
+    global task_co_state, task_co_t, task_checkout_on, task_checkouts, task_count_t, task_drawer_counted
+    if task_co_state == 3:
+        task_co_t -= dt
+        if task_co_t <= 0:
+            obj_pose[task_o_register] = 0
+            npc_checkout_done(task_co_npc)
+            task_checkouts += 1
+            task_co_state = 0
+            task_checkout_on = 0
+            ui_hide_checkout()
+            task_show_checkout("", "")
+            task_finish("checkout")
+    elif task_co_state > 0:
+        # customer gave up / left: cancel
+        if npc_waiting_at_register() != task_co_npc:
+            task_co_state = 0
+            task_checkout_on = 0
+            ui_hide_checkout()
+            task_show_checkout("", "")
+    if task_count_t > 0:
+        task_count_t -= dt
+        if task_count_t <= 0:
+            obj_pose[task_o_register] = 0
+            task_drawer_counted = 1
+            ui_notify("Drawer: $412.35 - matches the tape")
+            task_check_lockup()
+
+
+# --- use (R / click) ------------------------------------------------------------
+
+def task_use():
+    global task_cup_sips, tiredness, task_act_t, task_cool
+    if task_co_state == 1 and task_near_clerk() == 1:
+        task_scan_item()
+        task_cool = 0.25
+        return
+    if task_co_state >= 2 and task_near_clerk() == 1:
+        return                      # don't swing at the customer while taking payment
+    if held == "cup":
+        if task_cup_sips > 0:
+            task_cup_sips -= 1
+            tiredness = max(0, tiredness - TASK_SIP_REST)
+            task_act("drink", 0.9)
+            task_cool = 0.8
+            sfx("sip")
+            if task_cup_sips == 0:
+                task_finish("coffee")
+        else:
+            ui_notify("The cup is empty.")
+        return
+    if held == "mop":
+        if task_tk == TS_SPILL:
+            task_mop_stroke()
+            return
+        task_attack(15, "mop")
+        return
+    if held == "":
+        task_attack(20 if flashlight_on == 1 else 10, "fist")
+        return
+    if held == "flashlight":
+        task_attack(20, "fist")
+
+
+def task_mop_stroke():
+    global task_mop_wet, task_act_t, task_cool, task_streak_i
+    task_act("stroke", 0.45)
+    task_cool = 0.45
+    sfx("mop_stroke")
+    if task_mop_wet <= 0:
+        ui_notify("The mop is dry.")
+        return
+    task_mop_wet -= 1
+    a = dec_a[task_spill_dec] - TASK_STROKE_CLEAN
+    dec_r[task_spill_dec] = dec_r[task_spill_dec] * 0.97
+    # a faint wet streak where the mop went
+    sx = task_spill_x + random.uniform(-0.5, 0.5)
+    sy = task_spill_y + random.uniform(-0.5, 0.5)
+    if len(task_streaks) < N_STREAKS:
+        task_streaks.append(add_decal(sx, sy, random.uniform(0.2, 0.35), STREAK_RGB, 30))
+    else:
+        sd = task_streaks[task_streak_i % N_STREAKS]
+        dec_x[sd] = sx
+        dec_y[sd] = sy
+        dec_a[sd] = 30
+        task_streak_i += 1
+    if a <= 0:
+        a = 0
+        task_finish("mop")
+    dec_a[task_spill_dec] = a
+
+
+def task_attack(damage, how):
+    global task_act_t, task_cool, noise
+    task_act("stroke" if how == "mop" else "punch", 0.35)
+    task_cool = 0.5
+    noise = max(noise, 30)
+    best = -1
+    bd = TASK_HIT_REACH + 0.3
+    for i in range(len(obj_k)):
+        k = obj_k[i]
+        if (k == K_CUSTOMER or k == K_RAY or k == K_COP or (k >= 21 and k <= 24)) and obj_hide[i] == 0 and obj_pose[i] == 0:   # 21-24: customer builds
+            dx = obj_x[i] - px
+            dy = obj_y[i] - py
+            d = math.sqrt(dx * dx + dy * dy)
+            if d < bd:
+                ang = (atan2d(dy, dx) - yaw + 540) % 360 - 180
+                if abs(ang) < 35:
+                    bd = d
+                    best = i
+    if best >= 0:
+        sfx("punch_hit")
+        npc_hit(best, damage)
+    else:
+        sfx("swing")
+
+
+# --- drop (Q) -----------------------------------------------------------------------
+
+def task_drop():
+    global held, task_held_obj, noise
+    if held == "" or held == "flashlight":
+        return
+    o = task_held_obj
+    if o >= 0:
+        dx = px + cosd(yaw) * 0.6
+        dy = py + sind(yaw) * 0.6
+        if walkable(dx, dy, 0.12) == 0 and task_floor_z(dx, dy) == 0:
+            dx = px + cosd(yaw) * 0.3
+            dy = py + sind(yaw) * 0.3
+        obj_x[o] = dx
+        obj_y[o] = dy
+        obj_z[o] = task_floor_z(dx, dy)
+        obj_yaw[o] = yaw + 90
+        obj_hide[o] = 0
+    held = ""
+    task_held_obj = -1
+    noise = max(noise, 20)
+    sfx("drop")
+
+
+# --- CCTV --------------------------------------------------------------------------
+
+def task_cctv_enter():
+    global task_cctv_on, task_cv_px, task_cv_py, task_cv_yaw, task_cv_pitch
+    task_cctv_on = 1
+    task_cv_px = px
+    task_cv_py = py
+    task_cv_yaw = yaw
+    task_cv_pitch = pitch
+    sfx("cctv_on")
+
+
+def task_cctv_update():
+    """Runs after player_update: freeze the player and override the camera."""
+    global task_cctv_on, task_cctv_cam, prompt, px, py, yaw, pitch, noise
+    global cam_x, cam_y, cam_z, cam_yaw, horizon
+    px = task_cv_px
+    py = task_cv_py
+    yaw = task_cv_yaw
+    pitch = task_cv_pitch
+    noise = 0
+    if task_pa == 1:
+        task_cctv_cam = (task_cctv_cam + 3) % 4
+        sfx("cctv_switch")
+    if task_pd == 1:
+        task_cctv_cam = (task_cctv_cam + 1) % 4
+        sfx("cctv_switch")
+    if task_pe == 1 or task_px == 1:
+        task_cctv_on = 0
+        cam_x = px
+        cam_y = py
+        cam_z = pz
+        cam_yaw = yaw
+        horizon = -tand(pitch) * PROJ
+        prompt = ""
+        return
+    c = task_cctv_cam
+    cam_x = CCTV_X[c]
+    cam_y = CCTV_Y[c]
+    cam_z = CCTV_Z[c]
+    cam_yaw = CCTV_YAW[c] + sind(timer() * 9 + c * 70) * 12     # slow security-camera pan
+    horizon = -tand(TASK_CCTV_PITCH) * PROJ
+    prompt = "CAM " + str(c + 1) + "  " + CCTV_NAMES[c] + "   [A/D] switch   [E] exit"
+
+
+# --- per frame -----------------------------------------------------------------------
+
+def tasks_update():
+    global prompt, tiredness, task_act_t, task_cool, task_brew_t, task_cup_ready
+    global flashlight_on, task_flash_batt, task_power_t, task_debug, task_sim
+    task_read_keys()
+    task_sim = ""
+    if task_cctv_on == 1:
+        task_cctv_update()
+        task_debug = "cctv cam " + str(task_cctv_cam)
+        task_vm_hide()
+        return
+    tiredness = min(100, tiredness + TASK_TIRED_RATE * dt)
+    if task_act_t > 0:
+        task_act_t -= dt
+    if task_cool > 0:
+        task_cool -= dt
+    # coffee brewing
+    if task_brew_t > 0:
+        task_brew_t -= dt
+        if task_brew_t <= 0:
+            task_cup_ready = 1
+            sfx("coffee_done")
+    # automatic spill if the story hasn't made one
+    if task_spill_dec == -1 and act == 1 and clock >= TASK_SPILL_CLOCK:
+        task_spawn_spill(SPOT_SPILL_X, SPOT_SPILL_Y)
+    # wet streaks dry up
+    for j in range(len(task_streaks)):
+        sd = task_streaks[j]
+        if dec_a[sd] > 0:
+            dec_a[sd] = max(0, dec_a[sd] - dt * 1.5)
+    # act 3: photo, flashlight
+    if act >= 3 and task_photo_obj == -1:
+        task_spawn_photo()
+    if task_pf == 1 and (act >= 3 or task_has_flashlight == 1):
+        if flashlight_on == 1:
+            flashlight_on = 0
+            sfx("flashlight_off")
+        elif task_flash_batt > 0:
+            flashlight_on = 1
+            sfx("flashlight_on")
+    if flashlight_on == 1:
+        task_flash_batt -= TASK_FLASH_DRAIN * dt
+        if task_flash_batt <= 0:
+            task_flash_batt = 0
+            flashlight_on = 0
+            sfx("flashlight_off")
+    if task_power_t > 0:
+        task_power_t -= dt
+    task_checkout_update()
+    # target + prompt
+    pick_center(TASK_REACH + 0.4)   # keeps pick_* fresh for story (notes, radio)
+    task_find_target()
+    prompt = story_prompt()
+    if prompt == "":
+        if task_tk >= 0:
+            prompt = task_prompt_for(task_tk, task_to)
+        elif held != "" and held != "flashlight":
+            prompt = "[Q] Put down"
+    if task_pe == 1:
+        if task_tk >= 0:
+            was = held
+            task_act_t = 0
+            task_interact(task_tk, task_to)
+            if task_act_t <= 0 and held == "" and was == "" and task_cctv_on == 0:
+                task_act("reach", 0.35)
+        else:
+            story_on_interact(-1, -1)
+    elif task_pq == 1:
+        task_drop()
+    if task_pr == 1 and task_cool <= 0:
+        task_use()
+    task_viewmodel()
+    task_debug = "held=" + held + " tk=" + str(task_tk) + " to=" + str(task_to) + " tired=" + str(round(tiredness)) \
+        + " cup=" + str(task_cup_sips) + " brew=" + str(round(task_brew_t, 1)) + " water=" + str(task_bucket_water) \
+        + " wet=" + str(task_mop_wet) + " fill=" + str(task_restock_fill) + " bags=" + str(task_bags_dumped) \
+        + " co=" + str(task_co_state) + " flags=" + str(task_flags[0]) + str(task_flags[1]) + str(task_flags[2]) \
+        + str(task_flags[3]) + str(task_flags[4]) + str(task_flags[5]) + str(task_flags[6]) + str(task_flags[7])
+
+
+
+
+# --- viewmodel (3D hands, drawn by the renderer) -----------------------------------
+
+def task_vm_hide():
+    global vm_kind, task_vm_cur, task_vm_show
+    vm_kind = -1
+    task_vm_cur = -1
+    task_vm_show = 0
+
+
+def task_viewmodel():
+    """Sets vm_kind and camera-space offsets vm_fwd/left/up (m), vm_yaw/pitch (deg).
+    Hands are only on screen while carrying something, for a quick reach on E and
+    for punches; they slide in from below the frame and drop away."""
+    global vm_kind, vm_fwd, vm_left, vm_up, vm_yaw, vm_pitch, task_vm_cur, task_vm_show
+    want = -1
+    if held != "":
+        if held in TASK_VM_HELD:
+            want = TASK_VM_KIND[TASK_VM_HELD.index(held)]
+    elif flashlight_on == 1:
+        want = TVM_FLASH
+    p = 0
+    if task_act_t > 0:
+        p = 1 - task_act_t / task_act_len       # 0 -> 1 over the action
+    arc = sind(p * 180)                         # 0 -> 1 -> 0
+    vm_fwd = 0
+    vm_left = 0
+    vm_up = 0
+    vm_yaw = 0
+    vm_pitch = 0
+    if want == -1 and task_act_t > 0 and (task_act_kind == "reach" or task_act_kind == "punch"):
+        # empty hand: rise from below, touch / thrust, drop out of view
+        task_vm_cur = TVM_FIST if task_act_kind == "punch" else TVM_REACH
+        task_vm_show = arc
+        if task_act_kind == "punch":
+            vm_fwd = sind(min(1, p * 1.6) * 180) * 0.32
+            vm_left = 0.06 * arc
+            vm_yaw = -8 * arc
+        else:
+            vm_fwd = arc * 0.22
+            vm_left = arc * 0.08
+            vm_pitch = 10 * arc
+    else:
+        if want != task_vm_cur:
+            task_vm_show = max(0, task_vm_show - TASK_VM_SLIDE * dt)
+            if task_vm_show <= 0:
+                task_vm_cur = want
+        elif want != -1:
+            task_vm_show = min(1, task_vm_show + TASK_VM_SLIDE * dt)
+        if task_act_t > 0:
+            if task_act_kind == "stroke":       # mop push stroke / swing
+                vm_fwd = arc * 0.38
+                vm_up = -arc * 0.10
+                vm_pitch = -14 * arc
+                vm_left = (0.5 - p) * 0.12
+            elif task_act_kind == "drink":      # cup rises toward the face
+                vm_up = arc * 0.20
+                vm_left = arc * 0.12
+                vm_fwd = -arc * 0.08
+                vm_pitch = 38 * arc
+            elif task_act_kind == "dip" or task_act_kind == "place":
+                vm_up = -arc * 0.16
+                vm_fwd = arc * 0.15
+                vm_pitch = -18 * arc
+            elif task_act_kind == "punch":      # swing with something in hand
+                vm_fwd = arc * 0.25
+                vm_yaw = -10 * arc
+    # breathing + small walking bob
+    t = timer()
+    vm_up += sind(t * 80) * 0.003
+    vm_left += sind(t * 40) * 0.002
+    if moving == 1:
+        vm_up -= abs(cosd(pl_bob)) * 0.007
+        vm_left += sind(pl_bob) * 0.005
+    if crouching == 1:
+        vm_up -= 0.02
+    # slide in/out from below the frame
+    hide_amt = 1 - task_vm_show
+    vm_up -= hide_amt * TASK_VM_DROP
+    vm_pitch -= hide_amt * 20
+    vm_kind = task_vm_cur if task_vm_show > 0.01 else -1
+
+
+with sprite("TasksVM", visible=False):
+    @when_flag_clicked
+    def tasks_vm_watch():
+        # tasks_update only runs while playing: hide the hands in menus / pause
+        global vm_kind
+        while True:
+            if game_state != "playing":
+                vm_kind = -1
+            wait(0)

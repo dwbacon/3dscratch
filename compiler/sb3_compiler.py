@@ -1906,7 +1906,19 @@ class SB3Compiler:
                 block.inputs[input_name] = [1, [9, value_expr.value]]
             elif input_name in {"COLOR", "COLOR2"}:
                 reporter = self.input_from_expr(value_expr, block_id)
-                block.inputs[input_name] = reporter if reporter[0] != 1 else [1, [9, "#%06x" % (int(float(reporter[1][1])) & 0xFFFFFF)]]
+                if reporter[0] == 1:
+                    value = int(float(reporter[1][1]))
+                    if value > 0xFFFFFF or value < 0:
+                        # 0xAARRGGBB: a color picker can't hold alpha, so pass the number
+                        # through a reporter (the VM reads alpha from the top byte)
+                        add_id, add = self.new_block("operator_add", parent=block_id)
+                        add.inputs["NUM1"] = [1, self.num(value)]
+                        add.inputs["NUM2"] = [1, self.num(0)]
+                        block.inputs[input_name] = [3, add_id, [9, "#000000"]]
+                    else:
+                        block.inputs[input_name] = [1, [9, "#%06x" % value]]
+                else:
+                    block.inputs[input_name] = reporter
                 if reporter[0] == 3:
                     block.inputs[input_name] = [3, reporter[1], [9, "#000000"]]
             elif input_name in BOOLEAN_INPUTS:
@@ -2217,8 +2229,29 @@ class SB3Compiler:
                 k += 1
             used_prefixes.add(prefix)
             localized_events.append((f, event, prefix, localize(f, prefix, False, protected, counts, None)))
-        localized_procs = {name: localize(info.node, info.prefix, True, protected, counts, info)
+        # Names some code uses as a *shared* variable: read without assigning in a
+        # Python-scoped function, or used at all in event scripts / legacy blocks.
+        shared_uses: Set[str] = set()
+        for info in plan.procs.values():
+            u = names_in(info.node)
+            if info.explicit:
+                shared_uses |= u.all - set(info.params)
+            else:
+                shared_uses |= u.loaded - u.stored - u.for_targets - set(info.params) - u.declared_global
+        for f, _e in plan.event_defs:
+            u = names_in(f)
+            shared_uses |= u.all - u.for_targets
+        shared_uses |= names_in(plan.implicit).all
+        scope_warnings: List[Tuple[str, ast.AST]] = []
+        localized_procs = {name: localize(info.node, info.prefix, True, protected, counts, info,
+                                          python_scoping=not info.explicit, warnings=scope_warnings,
+                                          shared_uses=shared_uses)
                            for name, info in plan.procs.items()}
+        for var, fn in scope_warnings:
+            self.warn(("scope", fn.name, var),
+                      f"{getattr(fn, '_scratchpy_file', self.filename)}:{fn.lineno}: '{var}' is assigned in {fn.name}() "
+                      f"without `global`, so it is local to {fn.name}() (Python rules), but '{var}' is also used "
+                      f"elsewhere in this sprite. Add `global {var}` if you meant the shared variable.")
         implicit = plan.implicit
 
         # 2. list names

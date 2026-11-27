@@ -53,20 +53,22 @@ Leaving early: walking out the front door during the shift → Sam: "My shift
 isn't over yet." (and the door won't let you leave).
 
 ## 2. Controls
-* Mouse look: moving the pointer toward the left/right edge turns (speed grows
-  toward the edge, small dead zone in the middle); pointer height looks up/down.
-  Arrow keys also turn.
-* W/S forward/back, A/D strafe, Shift run (loud after hours), C crouch.
-* E interact, Q drop/put away, left click use held item / attack, F flashlight
-  (act 3), Esc / P pause.
+* **No mouse look** (player decision). W/S forward/back, A/D strafe,
+  ←/→ turn, ↑/↓ look up/down, Shift run (loud after hours), C crouch,
+  **Space jump** (player request).
+* Head bob must stay subtle (player found it annoying): ~1 cm, no yaw sway.
+* E interact, Q drop/put away, **left click or R: use held item / attack**,
+  F flashlight (act 3), Esc / P pause. Menus: arrows + Enter (mouse clicks also work).
 
 ## 3. Units & map (owned by world.py)
-* **Meters.** Grid cell = 0.5 m (`CELL`). Map `MAP_W` × `MAP_H` cells, row-major:
+* **Meters.** Grid cell = 0.6 m (`CELL`; was 0.5 — the player found the store
+  too small). Never hard-code meter positions derived from cells: SPOT_* are
+  defined from cell coordinates, so read them by name. Map `MAP_W` × `MAP_H` cells, row-major:
   `cell = cy * MAP_W + cx`, `cx = floor(x / CELL)`, `cy = floor(y / CELL)`.
 * x grows right (east), y grows down (south; the road is north at y≈0).
   Yaw 0 = +x, 90 = +y (degrees, Scratch-native trig: `sind/cosd`).
 * Eye height 1.62 m (crouch 1.05), player radius 0.25 m, walk 1.4 m/s, run 3.2 m/s.
-* Heights: ceiling 3.0 (store), 2.8 (back room), canopy 4.5, shelf 1.6,
+* Heights: ceiling 3.3 (store), 2.9 (back room), canopy 4.8, shelf 1.8,
   counter 1.0, cooler 2.1, door header 2.1, window sill 0.9, window header 2.3.
 * Map legend (world.py `MAP`): `=` road, `_` curb/sidewalk, `,` asphalt (sky),
   `;` asphalt under canopy, `I` pump island (0.15 m), `W` exterior wall,
@@ -132,6 +134,8 @@ slots → `VARIANT_RGB` index), `obj_anim` (walk swing −1..1), `obj_pose`
 | | | | 18 | `K_PUNCH_CLOCK` | models_props |
 | | | | 19 | `K_BREAKER` | models_props |
 | | | | 20 | `K_SIGN` (open/closed) | models_props |
+| | | | 21+ | environment decor (`ENV_MODELS`) | models_env |
+| | | | 60+ | 3D viewmodels (`VM_MODELS`): arms + held item | models_vm |
 
 **Decals** (floor marks: spills, water, blood, footprints): lists `dec_x`,
 `dec_y`, `dec_r` (radius m), `dec_rgb`, `dec_a` (opacity 0..100, 0 = gone).
@@ -187,8 +191,15 @@ HUD bubble sprite is a stand-in until the UI lands.
   items, left-click use/attack (calls `npc_hit`), jobs: clock in, coffee,
   checkout at the register, restock, mop spill (mop + bucket + water at sink),
   trash, lock up; act 3 tools (flashlight, breaker, CCTV view, doors, photo).
-* Viewmodel: the `Hands` sprite (costumes from art) shows what you hold,
-  with bob/sway and use animations.
+* Viewmodel: **3D hands** (player request — no flat hand sprites). Tasks sets
+  `vm_kind` (viewmodel model kind, −1 = none) and camera-space offsets
+  `vm_fwd, vm_left, vm_up` (m), `vm_yaw, vm_pitch` (deg) each frame for sway,
+  swings, drinking, etc.; the renderer draws that model last, on top, lit by
+  the player's cell (+ flashlight). Models in `models_vm.py` (3D agent).
+  **Empty hands are at your sides — not on screen** (player note). Hands only
+  appear when carrying something, when reaching to interact (a quick reach-in
+  and back for E presses: pick up, press a button, open a door), and when
+  punching (fist comes up, then drops out of view).
 * `task_done(name)` → 1 if finished (`"clock_in"`, `"coffee"`, `"restock"`,
   `"mop"`, `"checkout"`, `"trash"`, `"lock_up"`, `"breaker"`).
 
@@ -209,7 +220,18 @@ HUD bubble sprite is a stand-in until the UI lands.
 Sprite layout, main loop, `dt`, ordering:
 `ui_update → (playing) player_update → story_update → npc_update → tasks_update → render_world → npc/tasks overlays → ui_draw`.
 
-## 7. Box models
+## 7. 3D models (owned by the 3D MODELS agent: models_npc.py, models_props.py, models_env.py)
+Gameplay agents (NPC, tasks) place and animate models but do not design them.
+The renderer supports, beyond plain boxes (format negotiated between the 3D
+and renderer agents and documented here by them):
+* **textured faces**: a face color can instead be a tile id in
+  `assets/model_tex.png` (16x16 tiles, made by the 3D agent following the art
+  agent's palette/style in ART.md),
+* **8-sided prisms** for round things (cups, buckets, poles, limbs),
+* **LOD**: parts flagged as detail are skipped beyond a distance.
+Budget: people ≤ 14 parts, props ≤ 10, environment decor drawn only nearby.
+
+### Original box format
 A model is a list of boxes `(cx, cy, hl, hw, z0, z1, side, top, anim)` in
 meters, local x = forward. `side`/`top` are `(r, g, b)` tuples or a negative
 slot (−1/−2/−3 → `obj_c1/c2/c3` → `VARIANT_RGB[...]`). `anim`: 0 static,
