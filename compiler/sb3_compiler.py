@@ -2475,6 +2475,7 @@ class SB3Compiler:
 
         self.infer_string_names(plans)
         self.string_names |= self._forced_str
+        self.warn_undefined_names(plans)
 
         comments_by_target: Dict[ScratchTarget, List[Dict[str, Any]]] = {p.target: [] for p in plans}
         fallback = default_sprite or self.stage
@@ -2542,6 +2543,32 @@ class SB3Compiler:
             "procedures": sum(1 for t in self.targets for b in t.blocks.values() if b.opcode == "procedures_definition"),
         }
         return project
+
+    def warn_undefined_names(self, plans: List[ContextPlan]):
+        """Python's NameError, as a warning: a variable read but never assigned anywhere.
+        (Scratch would silently read 0.)"""
+        stored: Set[str] = set(self.constants) | set(self.const_lists) | self.compile_time_only
+        for tree in self._all_trees:
+            u = names_in(tree)
+            stored |= u.stored | u.declared_global
+        for plan in plans:
+            stored |= {name for name, _v in plan.declarations}
+            for info in plan.procs.values():
+                stored |= set(info.params)
+        for t in self.targets:
+            stored |= {v[0] for v in t.variables.values()} | {v[0] for v in t.lists.values()}
+        for plan in plans:
+            bodies = [(info.node.name, info.lowered) for info in plan.procs.values()]
+            bodies += [(f.name, b) for f, _e, b in plan.events] + [("<flag>", plan.implicit)]
+            for fname, body in bodies:
+                mod = ast.Module(body=body, type_ignores=[])
+                callees = {id(c.func) for c in ast.walk(mod) if isinstance(c, ast.Call)}
+                for n in ast.walk(mod):
+                    if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and id(n) not in callees and n.id not in stored \
+                            and "." not in n.id and n.id not in ("True", "False", "math", "random"):
+                        self.warn(("undefined", n.id), f"{getattr(n, '_scratchpy_file', self.filename)}:"
+                                  f"{getattr(n, 'lineno', '?')}: '{n.id}' is read in {fname}() but never assigned "
+                                  f"anywhere (Scratch would read 0). Typo?")
 
     def warn_likely_list_index_mismatches(self, plans: List[ContextPlan]):
         for plan in plans:

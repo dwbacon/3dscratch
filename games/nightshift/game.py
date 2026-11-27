@@ -56,5 +56,5 @@ with sprite("Game", costumes=[("canvas", "assets/canvas.svg", 800, 600)], visibl
             if frames % 15 == 0:
                 fps = round(15 / (now - fps_t))
                 fps_t = now
-                ui_debug_text = f"{fps} fps  x {round(px, 1)} y {round(py, 1)}"
+                ui_debug_text = f"{fps} fps  x {round(px, 1)} y {round(py, 1)}" if game_state == "playing" else ""
 

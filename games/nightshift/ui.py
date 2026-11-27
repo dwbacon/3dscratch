@@ -429,8 +429,11 @@ def ui_read_keys():
     ui_my = urk_my
 
 
+UI_MAIN_CX = -128                # main menu column: the dark left band of title.png
+
+
 def ui_menu_input(n, y0, dy, half_w):
-    """Vertical menu of n items; item i is centred on y0 - i*dy.
+    """Vertical menu of n items; item i is centred on (ui_menu_cx, y0 - i*dy).
     Updates ui_sel; returns the chosen index or -1."""
     global ui_sel
     umi_old = ui_sel
@@ -439,7 +442,7 @@ def ui_menu_input(n, y0, dy, half_w):
     if ui_p_down:
         ui_sel = (ui_sel + 1) % n
     umi_hit = -1
-    if abs(ui_mx) < half_w:
+    if abs(ui_mx - ui_menu_cx) < half_w:
         umi_k = math.floor((y0 + dy / 2 - ui_my) / dy)
         if umi_k >= 0 and umi_k < n:
             umi_hit = umi_k
@@ -518,7 +521,10 @@ def ui_update():
                 ui_quit_requested = 1
     elif game_state == "menu":
         if ui_page == "main":
-            uu_c = ui_menu_input(4, 10, 30, 120)
+            global ui_menu_cx
+            ui_menu_cx = UI_MAIN_CX
+            uu_c = ui_menu_input(4, 10, 30, 100)
+            ui_menu_cx = 0
             if uu_c == 0:
                 ui_new_game()
                 ui_new_game_requested = 1
@@ -631,18 +637,18 @@ def ui_draw():
 
 
 def ui_draw_items(which, n, y0, dy):
-    """which: 0 = main menu items, 1 = pause menu items."""
-    """Centered menu items, the selected one highlighted."""
+    """which: 0 = main menu items (left column), 1 = pause menu items (centred)."""
+    udi_cx = UI_MAIN_CX if which == 0 else 0
     for i in range(n):
         udi_y = y0 - i * dy
         udi_text = UI_MAIN_ITEMS[i] if which == 0 else UI_PAUSE_ITEMS[i]
         if i == ui_sel:
-            ui_bar(-110, 110, udi_y, 24, 0x38FFB040)
-            draw_text_center(udi_text, 0, udi_y + 8, 2, UI_AMBER)
-            draw_text(">", -100 + math.floor(sind(ui_time * 360) * 2 + 2), udi_y + 8, 2, UI_AMBER)
-            draw_text("<", 88 - math.floor(sind(ui_time * 360) * 2 + 2), udi_y + 8, 2, UI_AMBER)
+            ui_bar(udi_cx - 96, udi_cx + 96, udi_y, 24, 0x38FFB040)
+            draw_text_center(udi_text, udi_cx, udi_y + 8, 2, UI_AMBER)
+            draw_text(">", udi_cx - 88 + math.floor(sind(ui_time * 360) * 2 + 2), udi_y + 8, 2, UI_AMBER)
+            draw_text("<", udi_cx + 76 - math.floor(sind(ui_time * 360) * 2 + 2), udi_y + 8, 2, UI_AMBER)
         else:
-            draw_text_center(udi_text, 0, udi_y + 8, 2, 0xB0B8C8)
+            draw_text_center(udi_text, udi_cx, udi_y + 8, 2, 0xB0B8C8)
 
 
 def ui_draw_title(text, y, size):
@@ -666,10 +672,12 @@ def ui_draw_menu():
     udm_f = (ui_time * 7) % 23
     if udm_f < 0.5 or (udm_f > 1.2 and udm_f < 1.5):
         udm_color = 0x4A1216
-    draw_text_outline("LAST STOP", -153, 140, 6, udm_color, 0x0C0608)
-    draw_text_center("a night shift on Route 9", 0, 76, 1, UI_DIM)
+    # title in the dark left band, clear of the painted pole sign
+    draw_text_outline("LAST", UI_MAIN_CX - text_width("LAST", 5) / 2, 150, 5, udm_color, 0x0C0608)
+    draw_text_outline("STOP", UI_MAIN_CX - text_width("STOP", 5) / 2, 104, 5, udm_color, 0x0C0608)
+    draw_text_center("a night shift on Route 9", UI_MAIN_CX, 56, 1, UI_DIM)
     ui_draw_items(0, 4, 10, 30)
-    draw_text_center("Arrows + Enter to choose  -  mouse works too", 0, -150, 1, 0x707888)
+    draw_text_center("Arrows + Enter  -  mouse works too", UI_MAIN_CX, -150, 1, 0x707888)
 
 
 def ui_draw_controls():

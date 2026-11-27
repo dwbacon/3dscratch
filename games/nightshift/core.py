@@ -117,6 +117,9 @@ def core_update():
                 core_label_y = max(-120, min(150, sp_y + 14))
                 core_label_size = 2 if d < 2.6 else 1
                 core_label_near = 1 if d < REACH else 0
+                # keep the crosshair (screen center) readable
+                if core_label_y > -6 and core_label_y < 12 * core_label_size + 6:
+                    core_label_y = 12 * core_label_size + 8
     # --- Gil: talk him down or send him away ---
     e_down = 1 if key_pressed("e") else 0
     q_down = 1 if key_pressed("q") else 0

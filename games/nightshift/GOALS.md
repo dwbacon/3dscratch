@@ -23,4 +23,14 @@ rooms; 3D people, props and hands; voiced narration with subtitles; 30 fps.
 - [ ] Compiler: function locals follow Python rules (assigned → local unless `global`)
 
 ## Log
-(updated by the integrator as work lands)
+- Round 1 (8 agents) done: renderer, art (128 wall tiles, floors, decals), 3D models
+  (people, props, decor, 3D hands), audio (313 files, 226 voiced lines), UI (pen font,
+  menus, HUD), NPCs, tasks (all jobs), story (226 lines, 4 endings).
+- Integrator: game flow + labels backend (core.py), map fixes (back door, counter gap),
+  title menu layout, prompt/label checks in TurboWarp.
+- Compiler: Python function scoping (+ warning that already caught a real NPC bug),
+  ARGB literals, consteval generators/string methods, undefined-name warning,
+  size: 6.2 MB -> 3.4 MB lossless (dead constants pruned, uniform-list fills,
+  compact block JSON, short ids).
+- Round 2 running: renderer+level (art batch 2 mapping, alley, Ray's shed, fixtures),
+  content (story-asset audit, fill rooms), gameplay QA (playtest bot, fixes).

@@ -825,7 +825,7 @@ def npc_checkout_done(obj):
         return
     npc_dequeue(checkout_done_n)
     if npc_role[checkout_done_n] == R_RAYC:
-        npc_sfx(n, "coins")
+        npc_sfx(checkout_done_n, "coins")
         npc_say("ray_not_danny", 1)
         npc_ray_visited = 1
         npc_st[checkout_done_n] = ST_STARE
