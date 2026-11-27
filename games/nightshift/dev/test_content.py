@@ -28,6 +28,18 @@ _CV = [
     (8.0, 9.0, 225, 14, 0),       # 14 west lot: light pole + camera
     (10.0, 45.5, 270, 0, 0),      # 15 alley -> closed exit door (objects behind it must not show)
     (39.0, 35.0, 230, 0, 0),      # 16 office: frames over the desk, clutter
+    # round 3 placements (MODELS)
+    (36.5, 17.5, 180, -20, 0),    # 17 clerk side, west: lotto case on the counter leg
+    (40.0, 18.0, 270, 4, 0),      # 18 cigarette display behind the clerk
+    (40.0, 17.6, 90, -40, 0),     # 19 counter: scanner, pump console, receipts, polaroid, log
+    (7.5, 16.8, 180, -15, 0),     # 20 coffee counter: roller grill, spare pot
+    (27.5, 38.0, 90, -15, 0),     # 21 restroom: toilet, paper dispenser, spray bottle
+    (38.0, 38.0, 160, -18, 0),    # 22 office: Lost & Found box
+    (30.0, 35.5, 270, 0, 0),      # 23 back room north wall: staff photos, height marks
+    (8.0, 36.5, 290, -5, 0),      # 24 back room: shelf labels, plywood
+    (5.5, 39.5, 220, -10, 0),     # 25 back room SW: Danny's box, witness poster
+    (31.0, 6.0, 270, 2, 0),       # 26 lot edge: memorial, road, far house
+    (8.0, 21.0, 180, 0, 0),       # 27 west wall: community board
 ]
 CV_X = [c[0] for c in _CV]
 CV_Y = [c[1] for c in _CV]

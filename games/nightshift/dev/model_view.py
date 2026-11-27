@@ -94,6 +94,8 @@ def mv_draw_object(i, hz, use_zbuf):
     eye = -base_z
     swing = obj_anim[i]
     pose1 = 1 if obj_pose[i] == 1 else 2
+    pose2 = obj_pose[i] + 10
+    face_tx = FACE_TEX[min(obj_pose[i], 7)]
     first = MODEL_FIRST[kind]
     count = MODEL_COUNT[kind] if dd < LOD_DIST else MODEL_COUNT_FAR[kind]
     fog = min(MV_FOG_LEVELS - 1, math.floor(max(0, dd) / MV_FOG_STEP))
@@ -114,7 +116,7 @@ def mv_draw_object(i, hz, use_zbuf):
         mv_ha.clear()
         mv_hu.clear()
         for b in range(first, first + count):
-            if MP_POSE[b] != 0 and MP_POSE[b] != pose1:
+            if MP_POSE[b] != 0 and MP_POSE[b] != pose1 and MP_POSE[b] != pose2:
                 continue
             px = ox - (MP_CX[b] + swing * MP_SWING[b])
             py = oy - MP_CY[b]
@@ -239,7 +241,7 @@ def mv_draw_object(i, hz, use_zbuf):
             sc = mv_color(i, MP_SIDE[b])
             u = mv_hu[j]
             if u >= 0 and textured == 1 and y1 - y0 > 12:
-                tb = MP_TEX[b] * 256 + u
+                tb = (face_tx if (MP_FACE[b] == 1 and face_tx >= 0) else MP_TEX[b]) * 256 + u
                 dz = (y1 - y0) / 16
                 step = 1 if y1 - y0 > 24 else 2
                 run_c = -1

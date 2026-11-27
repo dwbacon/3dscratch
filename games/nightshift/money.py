@@ -1,6 +1,6 @@
 """Money (integrator): Sam is behind on rent. Every module reports cash in/out here.
 
-    money_add(cents, reason)   +tips, wages, scratch wins / -drive-offs, refunds, docked pay
+    money_add(cents, reason)   reason "wage" -> wage bucket, "scratch win" -> wins, else +tips, wages, scratch wins / -drive-offs, refunds, docked pay
     cash                       Sam's money tonight in cents (starts with the wallet)
     RENT_DUE                   what Sam needs by dawn (cents)
     money_log                  last few "+$2.00 tip" lines (HUD toast + ending breakdown)
@@ -17,12 +17,13 @@ START_CASH = 2300                # $23.00 in the wallet
 
 
 def money_init():
-    global cash, money_tips, money_wins, money_lost, money_bought, money_flash, money_flash_t, money_log
+    global cash, money_tips, money_wins, money_lost, money_bought, money_flash, money_flash_t, money_log, money_wage
     cash = START_CASH
     money_tips = 0
     money_wins = 0
     money_lost = 0
     money_bought = 0
+    money_wage = 0
     money_flash = ""
     money_flash_t = 0
     money_log = []
@@ -38,11 +39,13 @@ def money_fmt(cents):
 
 def money_add(cents, reason):
     """reason: a short HUD word ("tip", "drive-off", "refund", "scratch win", "coffee"...)."""
-    global cash, money_tips, money_wins, money_lost, money_bought, money_flash, money_flash_t
+    global cash, money_tips, money_wins, money_lost, money_bought, money_flash, money_flash_t, money_wage
     cash += cents
     if cents >= 0:
         if reason == "scratch win":
             money_wins += cents
+        elif reason == "wage":
+            money_wage += cents
         else:
             money_tips += cents
         money_flash = "+" + money_fmt(cents) + " " + reason
@@ -70,7 +73,7 @@ def money_update():
 
 def money_line():
     """One-line breakdown for the ending screen."""
-    return ("Cash " + money_fmt(cash) + " / rent " + money_fmt(RENT_DUE) + "   tips " + money_fmt(money_tips)
+    return ("Cash " + money_fmt(cash) + " / rent " + money_fmt(RENT_DUE) + "   wage " + money_fmt(money_wage) + "  tips " + money_fmt(money_tips)
             + "  wins " + money_fmt(money_wins) + "  docked " + money_fmt(money_lost))
 
 

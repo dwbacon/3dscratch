@@ -8,8 +8,10 @@ nearest to the view center within reach (angle to yaw/pitch + distance, with a
 wall check) and sets `task_tk` (target kind) / `task_to` (object id or -1) and
 the global `prompt`.
 
-Target kinds: 4..20 = object kinds (DESIGN 5); 100+ = spots (TS_*); 200+ =
-extra spots other modules add with `task_add_spot(x, y, z, label)`.
+Target kinds: object kinds with KIND_USE[k] == 1 (kinds3.py); 200+ = extra spots
+other modules add with `task_add_spot(x, y, z, label)`; 300+ = spots (TS_*); 400+ = jobs.py
+entries. Every E press also sets task_e_kind / task_e_obj (-1 if none) for later modules
+(ANOMALY reads them for kinds 160-176 and may override `prompt` after tasks_update).
 Before any of our own E handling we call `story_on_interact(kind, obj)`; if it
 returns 1 the story handled it (phone, notes, the front door during the shift).
 
@@ -25,6 +27,8 @@ Globals (owner: tasks): held, prompt, tiredness, health, flashlight_on,
 """
 
 from world import *
+from kinds3 import *
+from jobs import *            # round 3 jobs (JOBS)
 
 # --- tuning ------------------------------------------------------------------------
 TASK_REACH = 1.6
@@ -33,7 +37,7 @@ TASK_HIT_REACH = 1.2
 TASK_BREW_TIME = 4.0
 TASK_SIPS = 3
 TASK_SIP_REST = 15              # tiredness per sip
-TASK_TIRED_RATE = 0.06          # tiredness per second (20 -> 100 in ~22 min without coffee)
+TASK_TIRED_RATE = 0.035         # tiredness per second (20 -> 100 in ~38 min without coffee; round 3 night is ~80 min)
 TASK_ADRENALINE = 0.35          # act 3 with Ray inside: wide awake (tiredness per second, down)
 TASK_BOX_ITEMS = 6
 TASK_DIPS_PER_FILL = 3
@@ -49,11 +53,11 @@ STREAK_RGB = 0x8C9CA4           # wet streaks
 N_STREAKS = 8
 
 # spot kinds
-TS_SINK = 100
-TS_DOOR = 101                   # 101..105 = door 0..4
-TS_SHELF = 106
-TS_MOPRACK = 107
-TS_SPILL = 108
+TS_SINK = 300                   # spot kinds live above the object kinds (0..199) and extra spots (200+)
+TS_DOOR = 301                   # 301..305 = door 0..4
+TS_SHELF = 306
+TS_MOPRACK = 307
+TS_SPILL = 308
 TS_EXTRA = 200
 
 # kinds (DESIGN 5)
@@ -81,8 +85,10 @@ TASK_ITEM_CENTS = [189, 249, 229, 129, 699, 159, 349, 899, 179, 199, 249, 599, 1
 # viewmodel kinds (3D agent's VM_MODELS from 60, models_vm.py; switch to its named
 # constants once they exist). -1 = no hands on screen.
 TVM_REACH, TVM_MOP, TVM_CUP, TVM_BOX, TVM_BAG, TVM_FLASH, TVM_PHOTO, TVM_BUCKET, TVM_FIST = 60, 61, 62, 63, 64, 65, 66, 67, 68
-TASK_VM_HELD = ["mop", "cup", "box", "bag", "flashlight", "photo", "bucket"]
-TASK_VM_KIND = [TVM_MOP, TVM_CUP, TVM_BOX, TVM_BAG, TVM_FLASH, TVM_PHOTO, TVM_BUCKET]
+TASK_VM_HELD = ["mop", "cup", "box", "bag", "flashlight", "photo", "bucket", "spray", "rag", "plunger", "card",
+                "broom", "dbox", "plywood", "squeegee"]
+TASK_VM_KIND = [TVM_MOP, TVM_CUP, TVM_BOX, TVM_BAG, TVM_FLASH, TVM_PHOTO, TVM_BUCKET, K_VM_SPRAY, K_VM_RAG, K_VM_PLUNGER,
+                K_VM_CARD, K_VM_BROOM, TVM_BOX, TVM_BOX, K_VM_BROOM]
 TASK_VM_SLIDE = 6.0             # show/hide speed (1/s)
 TASK_VM_DROP = 0.45             # meters below the frame when hidden
 
@@ -108,6 +114,7 @@ def tasks_init():
     global task_ke, task_kq, task_kr, task_kf, task_ka, task_kd, task_kx
     global task_o_register, task_o_coffee, task_o_cups, task_o_mop, task_o_bucket, task_o_monitor
     global task_o_phone, task_o_punch, task_o_breaker, task_o_sign, task_o_dumpster, task_o_can1, task_o_can2
+    global task_e_kind, task_e_obj
     held = ""
     prompt = ""
     tiredness = 20
@@ -214,6 +221,9 @@ def tasks_init():
     task_o_breaker = task_spawn(K_BREAKER, SPOT_BREAKER_X, SPOT_BREAKER_Y, SPOT_BREAKER_Z - 0.3, 180)
     task_o_sign = task_spawn(K_SIGN, SPOT_SIGN_X, SPOT_SIGN_Y, 1.5, 270)
     task_o_dumpster = task_spawn(K_DUMPSTER, SPOT_DUMPSTER_X, SPOT_DUMPSTER_Y, 0, 270)
+    task_e_kind = -1
+    task_e_obj = -1
+    jobs_init()
 
 
 def task_spawn(kind, x, y, z, yaw):
@@ -351,9 +361,12 @@ def task_find_target():
     task_to = -1
     for i in range(len(obj_k)):
         k = obj_k[i]
-        # only interactive props (4..20): env decor and customer builds (21+) are not targets
-        if k >= 4 and k <= 20 and k != K_PUMP and k != K_CAR and obj_hide[i] == 0 and i != task_brew_cup:
-            s = task_score(obj_x[i], obj_y[i], obj_z[i] + TASK_KIND_H[k - 4], TASK_REACH)
+        # only usable kinds (kinds3 KIND_USE): env decor and customer builds are not targets
+        if k >= 0 and k <= K3_LAST and obj_hide[i] == 0 and i != task_brew_cup:
+            s = 9999
+            if KIND_USE[k] == 1 and k != K_MOP_SINK:
+                if JOB_POSED[k] == 0 or obj_pose[i] != 0:     # stations only while they need something
+                    s = task_score(obj_x[i], obj_y[i], obj_z[i] + JOB_AIM[k], TASK_REACH)
             if s < best:
                 best = s
                 task_tk = k
@@ -395,6 +408,7 @@ def task_find_target():
             best = s
             task_tk = TS_EXTRA + j
             task_to = -1
+    best = jobs_find_target(best)
 
 
 def task_near_clerk():
@@ -405,6 +419,9 @@ def task_near_clerk():
 
 def task_prompt_for(k, o):
     """Prompt text for target kind k / object o given what we hold."""
+    jp = jobs_prompt(k, o)
+    if jp != "":
+        return jp
     if k == K_MOP:
         return "[E] Pick up mop" if held == "" else "Hands full  [Q] put down"
     if k == K_BUCKET:
@@ -467,6 +484,8 @@ def task_prompt_for(k, o):
         return "Sign: OPEN"
     if k == TS_SINK:
         if held == "bucket":
+            if job_dirt > 0:
+                return "[E] Dump the dirty water and refill"
             if task_bucket_water < TASK_DIPS_PER_FILL:
                 return "[E] Fill the bucket"
             return "Bucket is full"
@@ -497,7 +516,7 @@ def task_prompt_for(k, o):
                     return "[E] Dip the mop in the bucket"
             return "The mop is dry - dip it in the bucket"
         return "Sticky soda spill - get the mop and bucket"
-    if k >= TS_EXTRA:
+    if k >= TS_EXTRA and k < TS_SINK:
         return task_xs_label[k - TS_EXTRA]
     return ""
 
@@ -546,6 +565,11 @@ def task_interact(k, o):
     global held, task_held_obj, task_cup_obj, task_cup_sips, task_brew_t, task_brew_cup, task_cup_ready
     global task_bucket_water, task_mop_wet, task_restock_fill, task_bags_dumped, task_act_t
     global task_sign_closed, task_door_locked, task_mop_back
+    global task_e_kind, task_e_obj, job_dirt
+    task_e_kind = k
+    task_e_obj = o
+    if jobs_interact(k, o) == 1:
+        return
     sk = k
     if k == TS_DOOR + DOOR_FRONT:
         sk = "front_door"
@@ -566,6 +590,8 @@ def task_interact(k, o):
                     obj_c1[o] = 4
         elif held == "":
             task_pick(o, "bucket", "pickup")
+    elif k == K_COFFEE_MACHINE and an_block_coffee == 1:
+        ui_notify("The machine pours black water.")
     elif k == K_COFFEE_MACHINE:
         if task_cup_ready == 1 and held == "" and task_brew_t <= 0:
             task_pick(task_brew_cup, "cup", "pickup")
@@ -594,6 +620,8 @@ def task_interact(k, o):
                 task_pick(task_cup_obj, "cup", "pickup")
             else:
                 task_pick(o, "cup", "pickup")
+    elif k == K_REGISTER and an_block_register == 1 and task_co_state == 0:
+        ui_notify("The register just prints 2:14.")      # ANOMALY: dead register / shaking hands
     elif k == K_REGISTER:
         task_register_interact(o)
     elif k == K_BOX:
@@ -630,7 +658,8 @@ def task_interact(k, o):
             task_finish("clock_in")
     elif k == K_BREAKER:
         if power_on == 0 or light_level >= 2:
-            task_breaker_reset()
+            if jobs_breaker(o) == 0:
+                task_breaker_reset()
     elif k == K_SIGN:
         if act >= 2 and obj_pose[o] == 0:
             obj_pose[o] = 1
@@ -638,7 +667,10 @@ def task_interact(k, o):
             sfx("sign_flip")
             task_check_lockup()
     elif k == TS_SINK:
-        if held == "bucket" and task_bucket_water < TASK_DIPS_PER_FILL:
+        if held == "bucket" and (task_bucket_water < TASK_DIPS_PER_FILL or job_dirt > 0):
+            if job_dirt > 0:
+                sfx("mop_slosh")
+            job_dirt = 0
             task_bucket_water = TASK_DIPS_PER_FILL
             obj_c1[task_held_obj] = 0
             task_act("dip", 0.6)
@@ -731,6 +763,8 @@ def task_register_interact(o):
             task_checkout_on = 1
             task_show_checkout("", "$0.00")
         elif co_who < 0 and act >= 2 and task_drawer_counted == 0 and task_near_clerk() == 1 and task_count_t <= 0:
+            if jobs_drawer(o) == 1:
+                return
             task_count_t = 3
             obj_pose[o] = 1
             sfx("register_drawer")
@@ -764,6 +798,7 @@ def task_checkout_update():
             obj_pose[task_o_register] = 0
             npc_checkout_done(task_co_npc)
             task_checkouts += 1
+            jobs_checkout_done()
             task_co_state = 0
             task_checkout_on = 0
             ui_hide_checkout()
@@ -789,6 +824,8 @@ def task_checkout_update():
 
 def task_use():
     global task_cup_sips, tiredness, task_act_t, task_cool
+    if jobs_use() == 1:
+        return
     if task_co_state == 1 and task_near_clerk() == 1:
         task_scan_item()
         task_cool = 0.25
@@ -857,7 +894,7 @@ def task_attack(damage, how):
     bd = TASK_HIT_REACH + 0.3
     for i in range(len(obj_k)):
         k = obj_k[i]
-        if (k == K_CUSTOMER or k == K_RAY or k == K_COP or (k >= 21 and k <= 24)) and obj_hide[i] == 0 and obj_pose[i] == 0:   # 21-24: customer builds
+        if (k == K_CUSTOMER or k == K_RAY or k == K_COP or (k >= 21 and k <= 24) or (k >= 140 and k <= 146)) and obj_hide[i] == 0 and obj_pose[i] != 1:   # customer builds + personalities
             dx = obj_x[i] - px
             dy = obj_y[i] - py
             d = math.sqrt(dx * dx + dy * dy)
@@ -900,57 +937,29 @@ def task_drop():
     sfx("drop")
 
 
-# --- CCTV --------------------------------------------------------------------------
+# --- CCTV (owned by ANOMALY: the camera code lives in cctv.py) ----------------------
 
 def task_cctv_enter():
-    global task_cctv_on, task_cv_px, task_cv_py, task_cv_yaw, task_cv_pitch
-    task_cctv_on = 1
-    task_cv_px = px
-    task_cv_py = py
-    task_cv_yaw = yaw
-    task_cv_pitch = pitch
-    sfx("cctv_on")
+    cctv_enter()
 
 
 def task_cctv_update():
-    """Runs after player_update: freeze the player and override the camera."""
-    global task_cctv_on, task_cctv_cam, prompt, px, py, yaw, pitch, noise
-    global cam_x, cam_y, cam_z, cam_yaw, horizon
-    px = task_cv_px
-    py = task_cv_py
-    yaw = task_cv_yaw
-    pitch = task_cv_pitch
-    noise = 0
-    if task_pa == 1:
-        task_cctv_cam = (task_cctv_cam + 3) % 4
-        sfx("cctv_switch")
-    if task_pd == 1:
-        task_cctv_cam = (task_cctv_cam + 1) % 4
-        sfx("cctv_switch")
-    if task_pe == 1 or task_px == 1:
-        task_cctv_on = 0
-        cam_x = px
-        cam_y = py
-        cam_z = pz
-        cam_yaw = yaw
-        horizon = -tand(pitch) * PROJ
-        prompt = ""
-        return
-    c = task_cctv_cam
-    cam_x = CCTV_X[c]
-    cam_y = CCTV_Y[c]
-    cam_z = CCTV_Z[c]
-    cam_yaw = CCTV_YAW[c] + sind(timer() * 9 + c * 70) * 12     # slow security-camera pan
-    horizon = -tand(TASK_CCTV_PITCH) * PROJ
-    prompt = "CAM " + str(c + 1) + "  " + CCTV_NAMES[c] + "   [A/D] switch   [E] exit"
+    """Runs after player_update: freeze the player and override the camera (cctv.py)."""
+    cctv_update()
 
 
 # --- per frame -----------------------------------------------------------------------
 
 def tasks_update():
     global prompt, tiredness, task_act_t, task_cool, task_brew_t, task_cup_ready
-    global flashlight_on, task_flash_batt, task_power_t, task_debug, task_sim
+    global flashlight_on, task_flash_batt, task_power_t, task_debug, task_sim, task_e_kind, task_e_obj
     task_read_keys()
+    task_e_kind = -1
+    task_e_obj = -1
+    if jobs_tick() == 1:            # a jobs POV (scratch card, breaker, drawer) owns the input
+        task_sim = ""
+        task_vm_hide()
+        return
     task_sim = ""
     if task_cctv_on == 1:
         task_cctv_update()
@@ -1019,7 +1028,8 @@ def tasks_update():
         else:
             story_on_interact(-1, -1)
     elif task_pq == 1:
-        task_drop()
+        if jobs_q() == 0:
+            task_drop()
     if task_pr == 1 and task_cool <= 0:
         task_use()
     task_viewmodel()
@@ -1050,6 +1060,10 @@ def task_viewmodel():
     if held != "":
         if held in TASK_VM_HELD:
             want = TASK_VM_KIND[TASK_VM_HELD.index(held)]
+            if want >= N_KINDS:
+                want = -1
+            elif MODEL_COUNT[want] == 0:
+                want = -1                   # no viewmodel built yet
     elif flashlight_on == 1:
         want = TVM_FLASH
     p = 0

@@ -23,7 +23,8 @@ def check_runtime() -> None:
 
 def run_sb3(path: str, frames: int = 600, until_idle: bool = True, png: Optional[str] = None,
             png_every: int = 0, keys: str = "", mouse: str = "", answer: str = "", compiler: bool = True,
-            seed: int = 1, fps: float = 30, max_wall_ms: int = 120000, timeout: Optional[float] = None) -> Dict[str, Any]:
+            seed: int = 1, fps: float = 30, max_wall_ms: int = 120000, timeout: Optional[float] = None,
+            full_lists: bool = False) -> Dict[str, Any]:
     """Run an .sb3 headlessly and return the harness result dict."""
     check_runtime()
     cmd: List[str] = ["node", str(HARNESS), str(path), "--frames", str(frames), "--fps", str(fps),
@@ -42,6 +43,8 @@ def run_sb3(path: str, frames: int = 600, until_idle: bool = True, png: Optional
         cmd += ["--answer", answer]
     if not compiler:
         cmd.append("--interpreter")
+    if full_lists:
+        cmd.append("--full-lists")
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout or (max_wall_ms / 1000 + 30))
     line = proc.stdout.strip().splitlines()[-1] if proc.stdout.strip() else ""
     try:

@@ -164,6 +164,30 @@ slots → `VARIANT_RGB` index), `obj_anim` (walk swing −1..1), `obj_pose`
   footstep `noise`, collision; sets the camera globals.
 * Viewmodel (3D hands, kinds 60–68): `draw_viewmodel()`; empty hands stay at
   your sides, off screen; held items (mop, flashlight, box, cup) are shown.
+* **Round 3 (WORLD).** The map tables (`TYPE`, `LO`, `SOLID`, ...) stay compile-time
+  constants (the original map). Live state is in engine lists:
+  * Map mutation: `map_set_cell(cx, cy, ty)` (ty = a LEGEND index such as `TY_INT_WALL` or
+    `LEGEND.index("w")`, folded at compile time; the cell borrows faces/floor from the nearest
+    cell of that type, a door type shares that door's state), `map_restore_cell(cx, cy)`,
+    `map_restore_all()`, `map_snapshot()` (new game: also windows, water, teleports, breakers),
+    `shelf_shift(run, dx, dy)` (runs `SHELF_X0..` in world.py: 0-2 aisles, 3-4 stock shelving,
+    5 pallet; `(run, 0, 0)` puts it back; decor on the run moves along). Live truth:
+    `m_solid[c]`, `map_type(c)`, `map_lo(c)`; `map_version` +1 on every change (NPC grids).
+  * Loop hallway: `teleport_zone(x0, y0, x1, y1, dx, dy)` → id (player inside the rectangle is
+    moved by (dx, dy) m in player_update, before the camera: no pop), `teleport_set(id, on)`,
+    `teleport_clear()`, `tele_count`, `tele_last`.
+  * Breakers: `zone_power[z]` / `zone_set_power(z, on)`: 0 sales floor, 1 back room,
+    2 office + restroom, 3 canopy/outside; an unpowered zone is lit like light state 2.
+    Full blackout in any act: `light_level` 2 (emergency only) or 3 (flashlight only).
+  * Front windows: `window_set_state(pane_or_cell, 0 intact / 1 smashed / 2 boarded)`,
+    `win_state[pane]`, pane = cx // 2 on row `WIN_ROW`, `WIN_CELLS`.
+  * Flooding: `flood_set(0..100)` (stock room, spreads from the back exit), `flood_level`,
+    `flood_at(x, y)`, `SPOT_DRAIN_X/Y`.
+  * Outside the grid: Route 9 and the land north are drawn as bands along x (`OUT_*`):
+    lanes `ROAD_LANE_Y = [-1.9, -5.3]` (eastbound, westbound), centre `ROAD_CENTER_Y`, a street
+    lamp at `STREET_LAMP_X/Y`, barn + silo silhouettes, the truck lane x 28.8-33.6. Objects off
+    the grid are drawn and lit by `out_light(x, y)`. Cameras must stay inside the grid.
+  * Model hooks: `obj_pose` 10+p parts show only for pose p; face textures `FACE_TEX[obj_pose]`.
 
 ### Text rule (decided by the player): no speech bubbles, ever
 All text — prompts, interaction hints, subtitles, menus, notes, HUD, endings —

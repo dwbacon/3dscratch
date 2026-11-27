@@ -98,7 +98,7 @@ def line_of_sight(x, y, z):
         cx = math.floor((cam_x + dx * t) / CELL)
         cy = math.floor((cam_y + dy * t) / CELL)
         if cx >= 0 and cy >= 0 and cx < MAP_W and cy < MAP_H:
-            if LO[cy * MAP_W + cx] > z - 0.05:
+            if map_lo(cy * MAP_W + cx) > z - 0.05:
                 return 0
     return 1
 

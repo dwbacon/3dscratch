@@ -618,6 +618,337 @@ t.frame(8, 11, 14, 13, (150, 30, 28)); t.frame(9, 10, 13, 14, (150, 30, 28)); t.
 t.noise([(176, 160, 110), (150, 136, 96)], 79, 9)
 t.put(0, 15, None); t.put(15, 0, None)
 
+# =========================================================================================
+# ROUND 3 tiles (MODELS agent): people, jobs, road, anomalies, story items, checkout POV art.
+# Checkout/inspect POV art (ITEM_*, PACK_*, BILL_*, COINS, SCANNER) is drawn front-on and
+# centered so ui can stamp a tile scaled up (MTEX rows: v = 0 top).
+# =========================================================================================
+P.update({
+    "crayon_r": (200, 50, 40), "crayon_b": (50, 90, 190), "crayon_y": (230, 190, 40), "crayon_g": (60, 150, 60),
+    "rain_y": (238, 196, 30), "silver": (176, 178, 182), "silver_d": (130, 132, 138), "bill": (150, 170, 130),
+    "bill_d": (70, 100, 70), "beer": (196, 150, 50), "energy": (60, 200, 90), "menthol": (40, 130, 80),
+    "sunglass": (16, 14, 18), "lipstick": (170, 40, 60), "flush": (206, 120, 100), "skin_kid": (230, 186, 150),
+    "pencil": (80, 78, 76), "ply": (190, 160, 110), "ply_d": (150, 120, 80), "bluesky": (110, 150, 196),
+})
+
+# --- faces (transparent = skin of the head part) ---
+t = tile("FACE_KAREN", (214, 170, 132))     # big black sunglasses pushed up? no: on, red lips, blush
+t.rect(1, 5, 14, 5, "ink"); t.rect(1, 6, 6, 9, "sunglass"); t.rect(9, 6, 14, 9, "sunglass"); t.rect(7, 6, 8, 6, "ink")
+t.put(2, 6, (90, 90, 100)); t.put(10, 6, (90, 90, 100))
+t.rect(7, 9, 8, 10, (170, 120, 96)); t.rect(5, 12, 10, 13, "lipstick"); t.rect(6, 12, 9, 12, (200, 70, 90))
+t = tile("FACE_TRUCKER", (198, 150, 110))   # heavy brows, brown mustache + chin beard
+t.rect(2, 5, 6, 6, "brow"); t.rect(9, 5, 13, 6, "brow")
+t.rect(3, 7, 5, 8, "eye"); t.rect(10, 7, 12, 8, "eye"); t.rect(7, 8, 8, 10, (160, 110, 84))
+t.rect(3, 11, 12, 12, (88, 60, 40)); t.rect(2, 12, 13, 15, (100, 70, 46)); t.rect(6, 13, 9, 13, "lip")
+t.noise([(70, 48, 32)], 41, 15)
+t = tile("FACE_KID", (230, 186, 150))       # big eyes, freckles, gap smile
+t.rect(2, 6, 6, 9, "eye_w"); t.rect(9, 6, 13, 9, "eye_w"); t.rect(3, 7, 5, 9, "eye"); t.rect(10, 7, 12, 9, "eye")
+t.put(3, 7, "white"); t.put(10, 7, "white")
+for x, y in ((2, 11), (4, 10), (11, 10), (13, 11)):
+    t.put(x, y, (176, 110, 80))
+t.rect(5, 12, 10, 13, "lip"); t.put(7, 12, (60, 30, 30))
+t = tile("FACE_OLD", (226, 182, 142))       # white brows, glasses, wrinkles, thin mouth
+t.rect(2, 4, 6, 4, "lgray"); t.rect(9, 4, 13, 4, "lgray")
+t.frame(2, 6, 6, 9, "ink"); t.frame(9, 6, 13, 9, "ink"); t.rect(7, 7, 8, 7, "ink")
+t.rect(4, 7, 4, 8, "eye"); t.rect(11, 7, 11, 8, "eye")
+t.rect(7, 9, 8, 11, (176, 128, 100)); t.rect(4, 13, 11, 13, (150, 96, 80))
+t.rect(2, 11, 3, 11, (180, 136, 106)); t.rect(12, 11, 13, 11, (180, 136, 106)); t.rect(3, 2, 12, 2, (196, 154, 120))
+t = tile("FACE_DRUNK", (214, 170, 132))     # half-closed eyes, flushed cheeks, red nose, lopsided grin
+t.rect(2, 6, 6, 6, "brow"); t.rect(9, 5, 13, 5, "brow")
+t.rect(3, 7, 6, 7, "eye"); t.rect(9, 7, 12, 8, "eye"); t.rect(9, 7, 12, 7, (150, 100, 80))
+t.rect(1, 9, 4, 11, "flush"); t.rect(11, 9, 14, 11, "flush"); t.rect(6, 8, 9, 11, (200, 90, 80))
+t.rect(5, 13, 11, 13, "lip"); t.put(11, 12, "lip")
+t = tile("FACE_BLANK", (214, 170, 132))     # nothing: smooth skin, a faint shadow where eyes should be
+t.rect(3, 7, 5, 7, None); t.put(7, 10, None)
+t.rect(2, 6, 13, 6, None)
+t.px[7][3] = None
+t = tile("FACE_STRETCH", (214, 170, 132))   # features pulled down: black eye pits, long open mouth
+t.rect(3, 3, 5, 8, "ink"); t.rect(10, 3, 12, 8, "ink"); t.rect(3, 9, 4, 10, (90, 60, 50)); t.rect(11, 9, 12, 10, (90, 60, 50))
+t.rect(7, 6, 8, 9, (170, 120, 96))
+t.rect(6, 10, 9, 15, (30, 14, 14)); t.rect(5, 11, 5, 14, "lip"); t.rect(10, 11, 10, 14, "lip")
+t = tile("FACE_GRIN", (214, 170, 132))      # wide staring eyes, a smile ear to ear, too many teeth
+t.rect(2, 5, 6, 8, "eye_w"); t.rect(9, 5, 13, 8, "eye_w"); t.rect(4, 6, 4, 7, "eye"); t.rect(11, 6, 11, 7, "eye")
+t.rect(0, 11, 15, 13, (40, 16, 16)); t.rect(1, 11, 14, 12, "white")
+for x in range(1, 15, 2):
+    t.put(x, 12, (150, 140, 120))
+t.put(0, 10, "lip"); t.put(15, 10, "lip")
+t = tile("FLANNEL", "plaid_r", "plaid_r")   # trucker shirt: red/black check, buttons, pocket
+for k in range(0, 16, 4):
+    t.rect(k, 0, k + 1, 15, "plaid_d"); t.rect(0, k, 15, k + 1, "plaid_d")
+t.rect(7, 0, 8, 15, (30, 20, 20)); t.rect(2, 3, 5, 5, (140, 50, 44)); t.rect(0, 14, 15, 15, "ink")
+t = tile("CARDIGAN", (150, 120, 130))       # Karen's cardigan over a blouse: open front, buttons, a brooch
+t.rect(5, 0, 10, 15, (226, 216, 200)); t.rect(5, 0, 5, 15, (110, 84, 94)); t.rect(10, 0, 10, 15, (110, 84, 94))
+t.put(3, 4, "gold"); t.rect(0, 14, 15, 15, (110, 84, 94)); t.put(7, 1, "gold"); t.put(8, 1, "gold")
+t = tile("SCRUBS", (80, 130, 140))          # nurse scrub top: V neck, chest pocket with pens, badge
+t.rect(5, 0, 10, 0, None); t.rect(6, 1, 9, 1, None); t.rect(7, 2, 8, 2, None)
+t.rect(10, 4, 13, 7, (60, 104, 112)); t.rect(11, 2, 11, 5, "ink"); t.rect(12, 2, 12, 5, "red")
+t.rect(2, 4, 5, 6, "white"); t.rect(3, 5, 4, 5, "blue")
+t = tile("FACE_SHADOW", "ink", "ink")       # the tall figure: no face, just a darker oval
+t.rect(3, 3, 12, 14, (8, 8, 10))
+
+# --- jobs / store ---
+t = tile("SCRATCH", "rain_y", "rain_y")     # scratch card: LUCKY 7, red 7s, silver scratch panel
+t.rect(0, 0, 15, 3, "red"); t.text("777", 2, -1, "rain_y", 2)
+t.rect(1, 5, 14, 13, "silver"); t.noise(["silver_d"], 61, 25)
+t.rect(0, 15, 15, 15, "red"); t.put(1, 14, "ink"); t.put(14, 14, "ink")
+t = tile("SCRATCHED", "rain_y", "rain_y")   # scratched: $ amounts revealed, silver flakes left
+t.rect(0, 0, 15, 3, "red"); t.text("777", 2, -1, "rain_y", 2)
+t.rect(1, 5, 14, 13, (238, 232, 210)); t.text("$5", 1, 6, "red", 1); t.text("$5", 9, 6, "red", 1)
+t.noise(["silver"], 63, 8); t.rect(0, 15, 15, 15, "red")
+t = tile("LOTTO_CASE", "navy", "navy")      # dispenser front: header + 4 bins of fanned tickets
+t.rect(0, 0, 15, 3, "red"); t.text("LOTO", 0, -1, "white", 1)
+for k, c in enumerate(("rain_y", "crayon_g", "crayon_b", "pink")):
+    x = k * 4
+    t.rect(x, 5, x + 2, 13, c); t.rect(x, 9, x + 2, 9, "ink"); t.put(x + 1, 6, "red")
+    t.rect(x, 14, x + 2, 14, "chrome")
+t = tile("LOTTO_EMPTY", "navy", "navy")
+t.rect(0, 0, 15, 3, "red"); t.text("LOTO", 0, -1, "white", 1)
+for k in range(4):
+    t.rect(k * 4, 5, k * 4 + 2, 13, "ink"); t.rect(k * 4, 14, k * 4 + 2, 14, "chrome")
+t.rect(4, 12, 6, 13, "rain_y")
+t = tile("CIGS", (60, 52, 46), (60, 52, 46))   # cigarette wall: 4 rows x 4 packs (REDS, GOLDS, MENTHOL, SAVER)
+for r, (c, band) in enumerate((("red", "white"), ("gold", "white"), ("menthol", "white"), ("lgray", "blue"))):
+    for k in range(4):
+        x, y = k * 4, r * 4
+        t.rect(x, y, x + 2, y + 2, band); t.rect(x, y, x + 2, y, c); t.rect(x, y + 2, x + 2, y + 2, c)
+    t.rect(0, r * 4 + 3, 15, r * 4 + 3, "ink")
+t = tile("CIGS_EMPTY", (60, 52, 46), (60, 52, 46))
+for r in range(4):
+    t.rect(0, r * 4 + 3, 15, r * 4 + 3, "ink")
+    t.rect(0, r * 4, 15, r * 4 + 2, (36, 32, 30))
+t.rect(4, 4, 6, 6, "white"); t.rect(4, 4, 6, 4, "gold"); t.rect(12, 12, 14, 14, "blue")
+t = tile("PUMP_CONSOLE", (40, 44, 48), (40, 44, 48))   # pump console screen: 4 pumps, status lights, keys
+t.rect(0, 0, 15, 8, "lcd_d")
+for k in range(4):
+    t.text(str(k + 1), k * 4, 0, "lcd", 0); t.rect(k * 4, 6, k * 4 + 2, 7, "lcd" if k != 3 else "amber")
+for k in range(4):
+    t.rect(k * 4, 10, k * 4 + 2, 11, "lgray"); t.rect(k * 4, 13, k * 4 + 2, 14, ("green", "red", "yellow", "lgray")[k])
+t = tile("PUMP_CONSOLE_OFF", (40, 44, 48), (40, 44, 48))
+t.rect(0, 0, 15, 8, "lcd_d")
+for k in range(4):
+    t.text(str(k + 1), k * 4, 0, (60, 120, 86), 0); t.rect(k * 4, 6, k * 4 + 2, 7, "red")
+for k in range(4):
+    t.rect(k * 4, 10, k * 4 + 2, 11, "lgray"); t.rect(k * 4, 13, k * 4 + 2, 14, ("green", "red", "yellow", "lgray")[k])
+t = tile("HOTDOG_SIGN", "red", "red")       # roller grill header: HOT DOGS 2/$3
+t.text("HOT", 2, 1, "rain_y", 1); t.text("DOGS", 0, 8, "white", 1); t.rect(0, 14, 15, 15, "dred")
+t = tile("CLOCK_214", "white", None)        # wall clock face (round on a square tile), hands at 2:14
+for y in range(16):
+    for x in range(16):
+        d = (x - 7.5) ** 2 + (y - 7.5) ** 2
+        if d <= 60:
+            t.put(x, y, "white" if d < 44 else "ink")
+for x, y in ((7, 1), (8, 1), (14, 7), (14, 8), (7, 14), (8, 14), (1, 7), (1, 8)):
+    t.put(x, y, "ink")
+t.rect(8, 7, 11, 7, "ink"); t.put(11, 6, "ink")      # hour hand -> 2
+t.rect(8, 8, 13, 8, "ink"); t.put(12, 9, "ink")      # minute hand -> 14 min (just past the 3)
+t.put(7, 7, "red"); t.put(8, 8, "red")
+t = tile("CLOCK_OK", "white", None)         # normal clock (10:50-ish) for the store wall
+for y in range(16):
+    for x in range(16):
+        d = (x - 7.5) ** 2 + (y - 7.5) ** 2
+        if d <= 60:
+            t.put(x, y, "white" if d < 44 else "ink")
+t.rect(4, 5, 7, 7, "ink"); t.rect(8, 2, 8, 7, "ink"); t.put(7, 7, "red")
+t = tile("GRAFFITI", (150, 150, 140))       # marker on the stall (transparent = stall color)
+for y in range(16):
+    for x in range(16):
+        t.put(x, y, None)
+t.text("RAY", 1, 1, "ink", 1); t.text("WAS", 2, 8, (40, 52, 110), 1)
+t.rect(0, 14, 9, 14, "red"); t.put(13, 2, "ink"); t.put(14, 3, "ink"); t.put(13, 4, "ink")
+t = tile("MIRROR_GRIME", "glass_l", "chrome")   # smeared, spotted mirror: "WIPE ME" finger-written
+t.rect(1, 1, 14, 14, "glass_l"); t.noise([(140, 150, 140), (120, 124, 110)], 71, 30)
+t.text("WIPE", 0, 4, (176, 186, 190), 1); t.rect(2, 11, 12, 12, (130, 136, 124))
+t = tile("HANDPRINT", "glass", None)        # wet small handprint (transparent = whatever is behind)
+t.rect(5, 8, 10, 13, (150, 170, 186)); t.rect(4, 9, 4, 12, (150, 170, 186))
+for k, (x, h) in enumerate(((4, 5), (6, 3), (8, 3), (10, 4))):
+    t.rect(x, h, x, 7, (150, 170, 186))
+t.rect(11, 9, 12, 10, (150, 170, 186)); t.put(7, 14, (120, 140, 160)); t.put(8, 15, (120, 140, 160))
+t = tile("DOOR_OAK", (148, 106, 66), (148, 106, 66))   # interior door: two panels, knob, kick plate
+t.frame(2, 1, 13, 6, (110, 76, 46)); t.frame(2, 8, 13, 13, (110, 76, 46))
+t.rect(12, 7, 13, 8, "chrome"); t.rect(0, 15, 15, 15, (90, 90, 92)); t.noise([(130, 92, 56)], 73, 10)
+t = tile("LOST_FOUND", "card", "card")      # LOST / FOUND marker label on a box
+t.rect(0, 0, 15, 15, "card"); t.rect(1, 2, 14, 13, "white")
+t.text("LOST", 1, 2, "ink", 0); t.text("FOUND", 0, 8, "ink", 0)
+t = tile("ID_CARD", (150, 180, 200), (150, 180, 200))   # driver license: photo, name lines, DOB in red
+t.rect(0, 0, 15, 2, "blue"); t.rect(1, 4, 5, 10, "pale"); t.rect(2, 4, 4, 5, "brow"); t.put(2, 7, "eye"); t.put(4, 7, "eye")
+t.rect(7, 4, 14, 4, "ink"); t.rect(7, 6, 12, 6, "ink"); t.text("09", 7, 9, "red", 0); t.rect(1, 13, 14, 13, "ink")
+t = tile("DRAWING", "white", "white")       # crayon: house, sun, a man and a small boy holding hands
+t.rect(0, 0, 15, 15, (234, 230, 218))
+t.rect(12, 1, 14, 3, "crayon_y"); t.put(11, 1, "crayon_y"); t.put(15, 3, "crayon_y")
+t.rect(1, 6, 6, 11, "crayon_r"); t.put(2, 5, "crayon_r"); t.rect(3, 4, 4, 4, "crayon_r"); t.put(5, 5, "crayon_r"); t.rect(3, 9, 4, 11, "crayon_b")
+t.rect(9, 6, 9, 12, "ink"); t.rect(8, 4, 10, 5, "ink"); t.rect(8, 8, 12, 8, "ink")   # dad
+t.rect(13, 9, 13, 12, "crayon_b"); t.put(13, 8, "crayon_y"); t.rect(12, 9, 12, 9, "rain_y")   # boy in yellow
+t.rect(0, 13, 15, 14, "crayon_g"); t.text("DAD", 1, 0, "crayon_b", 1)
+t = tile("MISSING", "white", "white")       # MISSING poster: red header, kid photo, text lines
+t.rect(0, 0, 15, 15, (226, 222, 210)); t.rect(0, 0, 15, 4, "red"); t.text("LOST", 1, 0, "white", 0)
+t.rect(4, 6, 11, 11, "sepia_l"); t.rect(6, 6, 9, 7, "brow"); t.rect(6, 8, 9, 10, "skin_kid"); t.rect(5, 10, 10, 11, "rain_y")
+t.rect(2, 13, 13, 13, "ink"); t.rect(4, 15, 11, 15, "gray")
+t = tile("ROAD_SIGN", "white", "white")     # SPEED LIMIT 45
+t.frame(0, 0, 15, 15, "ink"); t.rect(1, 1, 14, 14, "white")
+t.text("SPD", 2, 1, "ink", 1); t.text("45", 3, 8, "ink", 2)
+t = tile("RTE_ARROW", (24, 70, 40), (24, 70, 40))   # green guide sign: arrow + 9 + miles
+t.frame(0, 0, 15, 15, "white"); t.text("9", 2, 2, "white"); t.rect(7, 4, 13, 4, "white"); t.put(12, 3, "white"); t.put(12, 5, "white")
+t.text("MI", 2, 9, "white", 1); t.text("2", 11, 9, "white")
+t = tile("TRUCK_SIDE", "white", "white")    # box truck / trailer side: PINE  DIST stripe
+t.rect(0, 0, 15, 15, (210, 208, 200)); t.rect(0, 10, 15, 12, (40, 110, 60))
+t.text("PINE", 0, 3, (40, 110, 60), 1); t.rect(0, 14, 15, 15, (150, 150, 146))
+t = tile("ROLL_DOOR", "steel", "steel")     # truck roll-up door: slats + handle
+for y in range(0, 16, 2):
+    t.rect(0, y, 15, y, (110, 114, 118))
+t.rect(6, 13, 9, 13, "ink")
+t = tile("SPRAY_LABEL", (60, 150, 200), (60, 150, 200))   # spray bottle label
+t.rect(0, 4, 15, 11, "white"); t.text("CLN", 2, 5, "blue", 1)
+
+# --- delivery + back-room shelf labels ---
+for name, word, c in (("SNACKS", "SNAX", "orange"), ("DRINKS", "SODA", "blue"), ("CIGS", "CIGS", "red"),
+                      ("PAPER", "PAPR", "gray"), ("CLEAN", "CLNG", "teal")):
+    t = tile("LBL_" + name, "white", "white")       # shelf sign / box label: colored band + word
+    t.rect(0, 0, 15, 15, (226, 222, 210)); t.rect(0, 0, 15, 3, c); t.rect(0, 12, 15, 15, c)
+    t.text(word, 0, 5, "ink", 1)
+t = tile("BOX_RAY", "card", "card")         # box addressed in a child's crayon: RAY
+t.rect(0, 0, 15, 1, "tape"); t.text("RAY", 2, 5, "crayon_r", 1); t.rect(2, 12, 6, 12, "crayon_b"); t.put(9, 11, "crayon_y")
+t.noise(["card_d"], 83, 8)
+t = tile("DANNY_BOX", "card", "card")       # box of Danny's things: DANNY in marker, cap peeking
+t.rect(0, 0, 15, 1, "tape"); t.text("DAN", 0, 4, "ink", 1); t.text("NY", 4, 10, "ink", 1); t.noise(["card_d"], 85, 8)
+t = tile("PLYWOOD", "ply", "ply")             # sheet of plywood: soft wavy grain, a knot, stamped edge
+for x0, y in ((0, 3), (5, 4), (10, 3), (2, 9), (8, 10), (12, 9), (1, 13), (9, 14)):
+    t.rect(x0, y, x0 + 4, y, (184, 155, 106))
+t.rect(6, 6, 7, 7, (140, 110, 70)); t.rect(0, 0, 15, 0, (206, 178, 128)); t.rect(0, 15, 15, 15, (160, 130, 86))
+
+# --- story items (inspect POV art too) ---
+t = tile("STAFF_1986", "sepia_l", "wood_d")   # 1986: young Ray in a red shirt, a woman, baby in arms, store behind
+t.frame(0, 0, 15, 15, "wood_d"); t.rect(1, 1, 14, 6, "sepia"); t.rect(1, 2, 14, 3, "red")
+t.rect(3, 7, 5, 9, "pale"); t.rect(3, 6, 5, 6, "brow"); t.rect(2, 10, 6, 14, "red")
+t.rect(9, 7, 11, 9, "pale"); t.rect(9, 6, 11, 6, (150, 110, 60)); t.rect(8, 10, 12, 14, (90, 120, 150)); t.rect(9, 11, 10, 12, "white")
+t.text("86", 11, 1, "white", 0)
+t = tile("DANNY_KID", "sky", "wood_d")      # Danny at 6 in a yellow raincoat at the pumps
+t.frame(0, 0, 15, 15, "wood_d"); t.rect(1, 1, 14, 14, (70, 80, 96)); t.rect(1, 11, 14, 14, (60, 60, 64))
+t.rect(11, 3, 13, 12, "red"); t.rect(11, 4, 13, 6, "cream")
+t.rect(5, 4, 8, 6, "skin_kid"); t.rect(4, 3, 9, 3, "rain_y"); t.rect(4, 4, 4, 6, "rain_y"); t.rect(9, 4, 9, 6, "rain_y")
+t.rect(4, 7, 9, 12, "rain_y"); t.rect(5, 13, 5, 14, "ink"); t.rect(8, 13, 8, 14, "ink"); t.put(6, 5, "eye"); t.put(7, 5, "eye")
+t = tile("DANNY_TEEN", "sepia_l", "wood_d")   # Danny at 18 behind the counter, store shirt, name tag
+t.frame(0, 0, 15, 15, "wood_d"); t.rect(1, 1, 14, 9, (100, 90, 70)); t.rect(1, 10, 14, 14, (120, 100, 80))
+t.rect(5, 3, 9, 7, "pale"); t.rect(5, 2, 9, 3, "brow"); t.put(6, 5, "eye"); t.put(8, 5, "eye")
+t.rect(3, 8, 11, 14, "red"); t.rect(8, 10, 10, 10, "white"); t.rect(1, 12, 14, 14, (150, 120, 90))
+t.text("97", 11, 1, "white", 0)
+t = tile("HITRUN", "white", "white")        # 1998 hit-and-run flyer: DID YOU SEE, car sketch, phone tabs
+t.rect(0, 0, 15, 15, (232, 226, 200)); t.text("SEE", 2, 0, "red", 1)
+t.rect(2, 7, 13, 9, "ink"); t.rect(4, 6, 10, 6, "ink"); t.put(4, 10, "ink"); t.put(11, 10, "ink")
+t.rect(1, 12, 14, 12, "gray")
+for x in range(0, 16, 3):
+    t.rect(x, 14, x + 1, 15, "ink_b")
+t = tile("EMP_MONTH", "white", "wood_d")    # EMPLOYEE OF THE MONTH: Ray, 1979, red shirt, mustache
+t.frame(0, 0, 15, 15, "gold"); t.rect(1, 1, 14, 3, "red"); t.text("EMP", 2, -1, "white", 1)
+t.rect(5, 5, 10, 10, "pale"); t.rect(5, 4, 10, 5, "brow"); t.put(6, 7, "eye"); t.put(9, 7, "eye"); t.rect(6, 9, 9, 9, "brow")
+t.rect(3, 11, 12, 14, "red"); t.text("R", 7, 10, "white")
+t = tile("BIRTHDAY", (180, 210, 230), (180, 210, 230))   # card: balloons + HAPPY 7, crayon signature
+t.rect(1, 1, 14, 14, (200, 226, 240)); t.rect(2, 2, 4, 5, "red"); t.rect(6, 1, 8, 4, "rain_y"); t.rect(10, 2, 12, 5, "crayon_g")
+t.rect(3, 6, 3, 8, "ink"); t.rect(7, 5, 7, 8, "ink"); t.rect(11, 6, 11, 8, "ink"); t.text("7", 6, 9, "red"); t.rect(2, 14, 12, 14, "crayon_b")
+t = tile("BADGE", "white", "white")         # Ray's old employee badge: LAST STOP, photo, MGR
+t.rect(0, 0, 15, 15, (210, 206, 192)); t.rect(0, 0, 15, 3, "red"); t.text("MGR", 2, -1, "white", 1)
+t.rect(2, 5, 7, 11, "pale"); t.rect(2, 5, 7, 6, "brow"); t.put(3, 8, "eye"); t.put(6, 8, "eye"); t.rect(3, 10, 6, 10, "brow")
+t.text("RAY", 0, 10, "ink", 1) if False else None
+t.rect(9, 6, 14, 6, "ink"); t.rect(9, 8, 13, 8, "ink"); t.rect(9, 10, 14, 10, "ink"); t.rect(1, 13, 14, 14, "gold")
+t = tile("RECEIPT", "white", "white")       # receipt: every line says 2:14
+t.rect(0, 0, 15, 15, (236, 234, 226)); t.rect(2, 0, 13, 0, "gray")
+for y in (2, 8):
+    t.text("2", 1, y, "ink"); t.put(5, y + 1, "ink"); t.put(5, y + 3, "ink"); t.text("14", 7, y, "ink", 1)
+t.rect(1, 14, 14, 14, "gray")
+t = tile("WITNESS", "white", "white")       # sheriff poster: WITNESS WANTED, star, date, phone
+t.rect(0, 0, 15, 15, (230, 226, 214)); t.rect(0, 0, 15, 5, "navy"); t.text("WIT", 2, 0, "white", 1)
+t.rect(6, 6, 9, 9, "gold"); t.put(7, 5, "gold"); t.put(5, 7, "gold"); t.put(10, 7, "gold")
+t.rect(1, 11, 14, 11, "ink"); t.rect(1, 13, 10, 13, "ink"); t.rect(1, 15, 12, 15, "red")
+t = tile("LOGBOOK", (40, 52, 70), (40, 52, 70))   # night log, open: dates + a line scrawled hard
+t.rect(0, 0, 7, 15, "paper"); t.rect(8, 0, 15, 15, "paper"); t.rect(7, 0, 8, 15, "paper_d")
+for y in range(1, 15, 2):
+    t.rect(1, y, 6, y, "ink_b"); t.rect(9, y, 13 if y < 11 else 10, y, "ink_b")
+t.rect(9, 11, 14, 12, "red")
+t = tile("LETTER", "paper", "paper")        # sheriff's letter: star letterhead, CASE CLOSED stamp
+t.rect(6, 0, 9, 3, "gold"); t.rect(1, 5, 14, 5, "ink"); t.rect(1, 7, 12, 7, "ink"); t.rect(1, 9, 13, 9, "ink")
+t.frame(2, 11, 13, 14, "red"); t.rect(4, 12, 11, 13, "red")
+t = tile("HEIGHT_MARKS", (200, 196, 184), (200, 196, 184))   # door frame paint with pencil height lines + ages
+for y, a in ((2, "9"), (6, "7"), (10, "5"), (13, "3")):
+    t.rect(0, y, 7, y, "pencil"); t.text(a, 9, y - 2, "pencil")
+t.noise([(176, 172, 160)], 89, 6)
+t = tile("POLAROID", "white", "white")      # polaroid: Ray and Danny at pump 4, yellow raincoat, thumbs up
+t.rect(0, 0, 15, 15, (232, 230, 222)); t.rect(1, 1, 14, 11, (60, 70, 90))
+t.rect(2, 3, 4, 10, "red"); t.rect(2, 4, 4, 5, "cream")
+t.rect(6, 3, 8, 5, "pale"); t.rect(6, 6, 9, 10, (60, 60, 64))
+t.rect(11, 6, 12, 7, "skin_kid"); t.rect(10, 8, 13, 10, "rain_y"); t.rect(10, 5, 13, 5, "rain_y")
+t.text("94", 5, 12, "ink_b", 0)
+
+# --- checkout POV art (front-on, centered) ---
+t = tile("SCANNER", (30, 30, 34), None)     # counter scanner window: glass with red laser lines
+t.rect(1, 3, 14, 12, (40, 40, 44)); t.rect(3, 5, 12, 10, (70, 30, 30)); t.rect(3, 7, 12, 7, (255, 60, 50)); t.rect(7, 5, 8, 10, (230, 60, 50))
+t.rect(1, 13, 14, 14, "ink")
+t = tile("ITEM_SODA", "red", None)          # 20 oz soda bottle
+t.rect(7, 0, 8, 1, "red"); t.rect(6, 2, 9, 4, (60, 30, 20)); t.rect(5, 5, 10, 15, (70, 34, 22))
+t.rect(5, 7, 10, 11, "red"); t.text("C", 6, 7, "white"); t.put(9, 9, "white")
+t = tile("ITEM_CHIPS", "orange", None)      # chips bag
+t.rect(3, 1, 12, 14, "orange"); t.rect(3, 1, 12, 1, "silver"); t.rect(3, 14, 12, 14, "silver")
+t.rect(5, 4, 10, 8, "rain_y"); t.rect(6, 5, 9, 7, "red"); t.rect(5, 10, 10, 11, "dred")
+t = tile("ITEM_CANDY", "dred", None)        # candy bar
+t.rect(0, 5, 15, 10, (110, 50, 30)); t.rect(0, 5, 0, 10, "silver"); t.rect(15, 5, 15, 10, "silver")
+t.text("YUM", 2, 5, "rain_y", 1)
+t = tile("ITEM_BEER", "beer", None)         # beer can, tall boy
+t.rect(4, 0, 11, 1, "silver"); t.rect(4, 2, 11, 15, "blue"); t.rect(4, 5, 11, 9, "white"); t.text("ALE", 4, 5, "red", 0)
+t.rect(4, 13, 11, 13, "beer")
+t = tile("ITEM_ENERGY", "energy", None)     # energy drink can, black with green claw
+t.rect(4, 0, 11, 1, "silver"); t.rect(4, 2, 11, 15, "ink"); t.rect(6, 4, 6, 11, "energy"); t.rect(8, 3, 8, 12, "energy"); t.rect(10, 4, 10, 11, "energy")
+for name, c, band, word in (("PACK_REDS", "red", "white", "RED"), ("PACK_GOLDS", "gold", "white", "GLD"),
+                            ("PACK_MENTHOL", "menthol", "white", "MNT"), ("PACK_SAVER", "blue", "lgray", "SVR")):
+    t = tile(name, c, None)                 # cigarette pack, front, 6 x 9 cm
+    t.rect(3, 0, 12, 15, band); t.rect(3, 0, 12, 4, c); t.rect(3, 11, 12, 15, c)
+    t.text(word, 3, 5, "ink" if band != "lgray" else "blue", 0); t.rect(3, 15, 12, 15, "ink")
+for name, num, c in (("BILL_1", "1", "bill"), ("BILL_5", "5", (170, 160, 170)), ("BILL_10", "10", (190, 170, 130)), ("BILL_20", "20", (150, 176, 140))):
+    t = tile(name, c, None)                 # banknote, 2.3:1, rows 4-11
+    t.rect(0, 4, 15, 11, c); t.frame(0, 4, 15, 11, "bill_d"); t.rect(6, 6, 9, 9, "bill_d")
+    t.text(num, 1, 5, "bill_d", 0); t.text(num, 15 - 3 * len(num), 5, "bill_d", 0)
+t = tile("COINS", "silver", None)           # quarter, dime, nickel, penny
+for cx, cy, r, c in ((4, 4, 3.6, "silver"), (11, 4, 2.8, "silver"), (4, 11, 3.2, "silver_d"), (11, 11, 2.9, (170, 100, 60))):
+    for y in range(16):
+        for x in range(16):
+            if (x - cx) ** 2 + (y - cy) ** 2 <= r * r:
+                t.put(x, y, c)
+    t.put(int(cx), int(cy), "lgray")
+
+t = tile("OUT_SIGN", "white", "white")       # hand-lettered OUT card (ice chest empty)
+t.rect(0, 0, 15, 15, (226, 222, 210)); t.frame(0, 0, 15, 15, "red"); t.text("OUT", 2, 5, "red", 1)
+
+t = tile("CART_WIRE", (60, 62, 66), (60, 62, 66))   # shopping cart wire mesh (dark gaps, chrome wires)
+for k in range(0, 16, 3):
+    t.rect(k, 0, k, 15, "chrome"); t.rect(0, k, 15, k, (130, 134, 138))
+t.rect(0, 0, 15, 0, "chrome")
+
+# --- round 3c story items (STORY's inspect spots) ---
+t = tile("STAFF_2001", "sepia_l", "wood_d")   # 2001 staff photo: Marla + two kids in red; a gap where someone stood
+t.frame(0, 0, 15, 15, "wood_d"); t.rect(1, 1, 14, 7, (150, 140, 120)); t.rect(1, 2, 14, 3, "red")
+for x, hair in ((2, "brow"), (10, (150, 110, 60))):
+    t.rect(x, 7, x + 2, 9, "pale"); t.rect(x, 6, x + 2, 6, hair); t.rect(x - 1, 10, x + 3, 14, "red")
+t.rect(6, 6, 8, 14, (176, 160, 130)); t.text("01", 11, 1, "white", 0)
+t = tile("POLICE_CARD", "white", "white")     # sheriff's deputy business card, a phone number circled
+t.rect(0, 3, 15, 12, (230, 228, 220)); t.rect(1, 4, 4, 7, "gold"); t.rect(6, 4, 14, 4, "ink"); t.rect(6, 6, 12, 6, "ink")
+t.frame(5, 8, 14, 11, "red"); t.rect(6, 9, 13, 10, "ink_b")
+for y in (0, 1, 2, 13, 14, 15):
+    t.rect(0, y, 15, y, None)
+t = tile("PUNCH_CARD", (200, 170, 120), (200, 170, 120))   # coffee punch card, 9 of 10 punched, "D." on the back
+t.rect(0, 4, 15, 11, (206, 176, 124)); t.text("JOE", 1, 4, "brown", 1)
+for k in range(5):
+    t.rect(1 + k * 3, 10, 2 + k * 3, 10, "ink" if k < 4 else "red")
+for y in (0, 1, 2, 3, 12, 13, 14, 15):
+    t.rect(0, y, 15, y, None)
+t = tile("MEMORIAL_CARD", "white", "white")    # laminated memorial card: photo oval, IN LOVING MEMORY, dates
+t.rect(1, 0, 14, 15, (226, 226, 230)); t.rect(4, 1, 11, 7, "sky"); t.rect(6, 2, 9, 6, "pale"); t.rect(6, 2, 9, 2, "brow")
+t.rect(2, 9, 13, 9, "ink"); t.text("98", 4, 10, "ink", 1); t.rect(1, 0, 1, 15, (180, 190, 200)); t.rect(14, 0, 14, 15, (180, 190, 200))
+t = tile("STICKER", "red", None)               # race-car sticker, child height on the cooler glass
+t.rect(2, 6, 13, 10, "red"); t.rect(5, 4, 10, 6, "red"); t.rect(6, 4, 9, 5, "sky"); t.text("9", 7, 6, "white")
+t.rect(3, 10, 5, 12, "ink"); t.rect(10, 10, 12, 12, "ink"); t.rect(0, 13, 15, 13, "rain_y")
+t = tile("FILES_BOX", "white", "white")        # banker's box: FILES, handwritten MARLA - PERSONAL
+t.rect(0, 0, 15, 15, (206, 200, 186)); t.rect(4, 2, 11, 3, "ink"); t.text("MRL", 2, 6, "red", 1); t.rect(2, 13, 13, 13, "ink")
+t = tile("NAME_PATCH", (90, 70, 50), (90, 70, 50))   # Ray's old work jacket: LAST STOP patch + RAY name tag
+t.rect(2, 2, 7, 6, "red"); t.rect(3, 3, 6, 5, "white"); t.rect(9, 3, 13, 5, "white"); t.rect(10, 4, 12, 4, "red")
+t.rect(7, 0, 8, 15, (60, 46, 34)); t.rect(0, 15, 15, 15, (60, 46, 34))
+
 # ---------------------------------------------------------------- write
 N = len(TILES)
 rows = (N + GRID_W - 1) // GRID_W

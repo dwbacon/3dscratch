@@ -259,3 +259,112 @@ or fall back to flat ambient for mutated cells).
    owner: praise, docking, "why is camera 4 showing a kid?".
 10. **Night stats + rating** (STORY + ui): ending screen grades the shift (S/A/B/C) from
     money, cleanliness, customers served, anomalies fixed; replay value.
+
+## 7. Round 3c: the player's third message (overrides anything above that conflicts)
+**Target: a ~2-hour game.** One long night of ~75-90 min real time (bot ~60 min) plus retries,
+grades and endings. Structure:
+* **Act 1, ~30-35 min: almost a normal job.** Lots of ordinary customers, real work, funny
+  shenanigans. Horror is only *strangers in corners* (Ray glimpses, a figure at the edge of
+  the lot, a face in the cooler glass) and readable story items.
+* **Act 2, ~25-30 min: the store starts to change** (anomalies begin ~10:45-11 PM, ramp
+  through closing). Act 3 ~20 min after hours as before.
+
+### Revert = Lost & Found, and the game must TEACH it
+The first anomaly is scripted and taught: Sam finds Danny's yellow raincoat where the mop
+should be, the aisle beside it has shifted; Marla's text "lost & found box is in the office,
+put customers' junk there"; dropping it in snaps the aisle back with a clear effect
+(flicker + `snap_back` sound + Sam line "...it's back. Like it was never moved."). After that
+the HUD shows a small "STORE IS WRONG: n" counter when anomalies are open, and looking at a
+source shows the label "SOMETHING OF DANNY'S" + "[E] Take it". ANOMALY + STORY own this.
+
+### Fair workload (game logic)
+A **director load budget** (STORY owns, ANOMALY respects): every active demand has a cost
+(customer in line 2, mess 1, phone 1, open anomaly 2, closing checklist active 3, blackout 4,
+broken window 3). New anomalies/messes/calls only spawn when the total is under a cap that
+grows slowly with time (`director_load`, `director_cap`; expose `director_can_spawn(cost)`).
+Never more anomalies than the player can physically fix: at most 1 open in act 2 before
+11:30, 2 during closing, 3-5 in act 3. Closing chores pause new anomalies for 60 s after
+each finished item.
+
+### New jobs and events (JOBS unless noted)
+* **Delivery:** the driver walks in, "Got a delivery for you, left it in the back", leaves
+  (TRAFFIC's truck at the alley). The boxes are piled by the back exit: **sort them onto
+  the right back-room shelves** (labels: SNACKS, DRINKS, CIGS, PAPER, CLEANING; carry one box
+  at a time, [E] to place on the matching shelf), then **fill the store shelves** from them.
+  One box addressed to "Ray" in a child's handwriting (STORY note).
+* **Restroom: someone pissed everywhere.** Floor puddles + the seat: mop the floor (with a
+  wet-floor sign), spray+rag the toilet, and the smell line. Plus the earlier restroom jobs.
+* **Blackout:** all lights die (storm or anomaly) -> go to the breaker panel in the back room
+  with the flashlight and flip the right breakers (small breaker POV: labeled switches,
+  some trip again if you flip the wrong one). Exists for act 3; generalize (can happen once
+  in act 1 as a storm event).
+* **Broken window:** a drunk throws a stone through a front window (glass shards decal +
+  wind/rain sound inside): sweep the glass (broom), then board it up (plywood + hammer from
+  the back room; carry the board, [E] hold to nail). Until boarded, rain makes a puddle grow.
+* **Wash the windows** (squeegee + bucket, outside and inside), **balance the drawer**
+  (counting POV: count bills by denomination, enter total; wrong = Marla docks you),
+  restock, mop, trash, coffee, hot dogs, ice, cigarettes.
+* **Task list** on a clipboard (Tab or [J] opens a pen-drawn list POV) + HUD top 3.
+
+### Checkout = a scanning POV (CUSTOMERS owns, with ui additions; JOBS supplies items)
+At the register, [E] enters a **close-up checkout view**: the counter, the scanner, the
+customer's face/torso across from you, their items on the counter. **Slide each item over
+the scanner** (arrow keys/mouse drag the item; a beep and the line appears on the register
+screen; mis-scans, items with no barcode -> type price, age-restricted items -> ID check).
+Customers ask for things behind you: "pack of reds" -> **turn around** to the cigarette wall
+POV and pick the right pack (Marlboro-like but original brands: REDS, GOLDS, MENTHOL GREEN, a
+cheap brand), scratch cards from the case, propane, lottery. **Dialogue options** at the
+key moments ([1]/[2]/[3] or E/Q/R): rude customers, **scams** (quick-change scam with a $20,
+fake bill, "I already paid", return without receipt, coupon fraud, "the price tag said 99c"),
+Karens, a kid short on change (let it slide = small loss, warm moment). Lots of normal
+customers too (polite, tired, in a hurry). Payment: cash (make change: tap bills/coins, the
+amount is shown), card (tap). Correct change matters (short = docked; over = lost).
+
+### Story items around the store (STORY + MODELS + ui)
+Pictures, old things and notes everywhere, each opening an **inspect POV** (full-screen
+pen-drawn close-up with text): staff photos through the years (Danny as a kid in a yellow
+raincoat, then as the teen clerk), the 1998 newspaper clipping, the hit-and-run flyer,
+Ray's old employee badge (Ray owned/ran the store once?), the old schedule with Danny's
+initials, a birthday card in the office drawer, the memorial at the lot edge, a police
+"witness wanted" poster, a box of Danny's things in the back, receipts with 2:14 printed.
+At least 20 readable items, placed so the story assembles if you explore. STORY writes the
+text (NOTES), MODELS places/models them, ui gets `ui_show_inspect(title, body, art_id)`.
+
+### Marla, the manager (STORY)
+**Texts** throughout the night on the store phone/pager (HUD pop-up "MARLA: ..."): she hates
+her life and takes it out on you: "Camera says you've been in the bathroom 6 minutes.",
+"If the drawer is short again you're done.", "Why is the OPEN sign off", praise once, rare.
+React to stats (drive-offs, complaints, slow checkout, messes). 25+ texts.
+
+### Space: compress hard, losslessly (new COMPRESSION agent; integrator reviews)
+* **Textures/models in project.json:** store pixel lists as palette-indexed, run-length
+  encoded strings (lossless) and decode into the runtime lists once at startup (a fast
+  decoder loop), e.g. `texture(..., packed=True)`. Same for big constant tables.
+* **Game logic:** dead code, duplicate procedures, shorter generated names already; look
+  for more (common subexpression helpers, smaller literal encodings).
+* **Voices:** Scratch has a **Text to Speech** extension (online; voices alto/tenor/squeak/
+  giant/kitten, languages). Add compiler support (`speak(text)`, `set_voice`, `set_language`)
+  and use it for the *bulk* lines (customers, spam calls, Marla texts read aloud?) while the
+  key story lines (Sam narration, Ray, Marla calls) keep recorded MP3s. Rain, music and SFX
+  stay as audio files (compress: mono 22 kHz, MP3 where WAV isn't needed for loops).
+* Hard limits: project.json < 5 MB; each asset < 10 MB.
+
+## 8. Target runtime: TurboWarp (player decision)
+Players will run LAST STOP in **TurboWarp**, not the vanilla Scratch player. So:
+* Frame budget is measured in TurboWarp only (dev/bench_game.py "TurboWarp" row); vanilla speed is not a goal.
+* Startup decode of packed data may take a moment (TurboWarp is fast); HQ pen is on.
+* The project.json < 5 MB rule still stands (it's needed to upload/share via scratch.mit.edu,
+  which TurboWarp can load by project id), and stay within standard Scratch blocks +
+  pen/music/text2speech (no TurboWarp-only unsandboxed extensions), so it still opens anywhere.
+
+## 9. Loading page (integrator + COMPRESSION)
+Packed data is decoded at startup in chunks across frames; the decoder sets `load_progress`
+(0..1) and `load_done`. Until `load_done == 1` the game draws a **loading page** (integrator,
+core.py): the LAST STOP title art, rain, a progress bar and a rotating line of flavour text
+("Counting the drawer...", "Mopping aisle two...", "Ray is waiting by pump 4."), then the menu.
+
+## 10. Voices: recorded only (player decision, overrides §7 "Voices")
+Every voiced line stays a recorded MP3 (make_audio.py voice pipeline). **Do not use Scratch
+Text to Speech in the game.** Audio assets don't count toward project.json's 5 MB, and each
+file is far below the 10 MB per-asset limit. COMPRESSION may still add TTS support to the
+compiler as a general feature, but the game doesn't call it.

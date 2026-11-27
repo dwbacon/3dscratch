@@ -10,6 +10,27 @@ Prints every story event and the objective whenever it changes.
 
 import math
 from ..story import *
+from ..money import *
+
+
+def sfx_at(name, x, y):
+    story_log.append(f"   sfx_at {name}")
+
+
+def ui_show_inspect(title, body, art_id):
+    story_log.append(f"   ui_show_inspect {title} art {art_id}")
+
+
+def anomaly_set_rate(per_min):
+    story_log.append(f"   anomaly_set_rate {per_min}")
+
+
+def anomaly_spawn(kind):
+    story_log.append(f"   anomaly_spawn {kind}")
+
+
+def anomaly_clear_all():
+    story_log.append("   anomaly_clear_all")
 
 
 # ---- stubs for the other modules (the real ones need art assets) ----
@@ -97,7 +118,7 @@ with sprite("Test"):
     @when_flag_clicked
     def main():
         global dt, px, py, yaw, held, tiredness, pick_x, pick_y, pick_cell, frame, npc_caught, npc_ray_calmed, customers_hurt, story_skip_to_act
-        global customers_hurt, customers_killed, obj_k, pick_obj, npc_gil_result, ui_retry_requested
+        global customers_hurt, customers_killed, obj_k, pick_obj, npc_gil_result, ui_retry_requested, dread
         obj_k = []
         customers_hurt = 0
         npc_caught = 0
@@ -109,6 +130,7 @@ with sprite("Test"):
         tiredness = 20
         pick_obj = -1
         pick_cell = -1
+        money_init()
         story_init()
         story_auto = 1
         dt = 0.6
@@ -150,6 +172,12 @@ with sprite("Test"):
                 print(f"interact note (crosshair) -> {story_on_interact(-1, -1)}  spot 203 -> {story_on_interact(203, -1)}  radio 204 -> {story_on_interact(204, -1)}")
                 pick_x = 0
                 pick_y = 0
+            if frame == 60:
+                print(f"interact item 0 -> {story_on_interact(story_spot_kind[5], -1)}  radio -> {story_on_interact(story_spot_kind[4], -1)}")
+                story_event("served", 150)
+                story_event("drive_off", 2500)
+                story_event("mess", 0)
+                story_event("mess_clean", 0)
             story_update()
             wait(0)
             while shown < len(story_log):
@@ -174,5 +202,9 @@ with sprite("Test"):
                     story_retry()            # arrested
                     customers_hurt = 3
                     story_skip_to_act = 4
+                elif endings_seen == 4:
+                    story_retry()            # the last stop (dread 100)
+                    customers_hurt = 0
+                    dread = 100
                 else:
                     stop_all()

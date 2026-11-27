@@ -43,7 +43,7 @@ CELL = 0.6
 MAP = [
     "================================================",
     "================================================",
-    "________________________________________________",
+    "____,,,,,,_____________________________,,,,_____",
     ",,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,",
     ",,,,,,;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;,,,,,,",
     ",,,,,,;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;,,,,,,",
@@ -241,6 +241,9 @@ LUM_B = [min(1.3, _LIT[i][2]) if i < N_LIT else 1 for i in range(NLP)]
 #   groups: 0 store troffers, 1 canopy, 2 back room bulbs, 3 office + restroom ceiling,
 #           4 cooler glow, 5 alley sodium lamp, 6 office desk lamp, 7 emergency lights,
 #           8 night-sky glow through the front windows (always)
+# round 3: one county sodium street lamp on the far verge of Route 9 (group 8: never goes out)
+STREET_LAMP_X = 16.5
+STREET_LAMP_Y = -8.7
 # store troffers on the art grid (cx % 4 == 1, cy % 4 == 1), each 2 cells (1.2 m) along x
 _TROFFER_X = list(range(5, 42, 4))
 _TROFFER_Y = [17, 21, 25, 29]
@@ -258,7 +261,8 @@ _LIGHTS = ([(x + 1.0, y + 0.5, 3.25, 0.95, 0.99, 1.02, 4.0, 8.0, 0, 1.0) for y i
            [(23.0, 14.2, 2.55, 2.4, 0.56, 0.28, 2.4, 7.0, 7, 1.0), (10.0, 41.6, 2.4, 2.4, 0.56, 0.28, 2.4, 7.0, 7, 1.0),
             (32.0, 30.4, 2.6, 2.0, 0.48, 0.24, 2.2, 6.0, 7, 1.0), (34.6, 36.5, 2.4, 1.8, 0.44, 0.22, 2.0, 6.0, 7, 1.0)] +
            [(x + 0.5, 12.4, 2.2, 0.07, 0.085, 0.13, 3.0, 7.0, 8, 0.5) for x in range(4, 45, 5)] +
-           [(x + 0.5, 12.7, 3.4, 1.3, 1.25, 1.12, 2.0, 5.0, 1, 2.0) for x in range(5, 44, 6)])
+           [(x + 0.5, 12.7, 3.4, 1.3, 1.25, 1.12, 2.0, 5.0, 1, 2.0) for x in range(5, 44, 6)] +
+           [(STREET_LAMP_X / CELL, STREET_LAMP_Y / CELL, 7.2, 5.4, 3.3, 1.35, 6.0, 18.0, 8, 1.4)])
 N_LIGHTS = len(_LIGHTS)
 # light states: 0 normal, 1 store lights off (flicker), 2 emergency only, 3 blackout
 _STATE_GROUPS = [[0, 1, 2, 3, 4, 5, 6, 8], [1, 2, 3, 4, 5, 6, 8], [7, 8], [8]]
@@ -270,7 +274,7 @@ N_STATES = 4
 _HEIGHTS = [0.05, 1.2]
 _VIS = [[0.0 if (abs(c % MAP_W + 0.5 - L[0]) * CELL > L[7] or abs(c // MAP_W + 0.5 - L[1]) * CELL > L[7]
                  or LO[c] >= HI[c]) else
-         (min((1 if (LO[q] <= z and z <= HI[q]) else 0)
+         (min((1 if (q < 0 or (LO[q] <= z and z <= HI[q])) else 0)
               for k in range(1, n)
               for q in [math.floor(L[1] + (c // MAP_W + 0.5 - L[1]) * k / n) * MAP_W +
                         math.floor(L[0] + (c % MAP_W + 0.5 - L[0]) * k / n)]
@@ -571,6 +575,125 @@ GLASS_TINT = 0x1C9CB8C8         # ARGB: faint cold reflection on windows
 GLASS_DOOR_TINT = 0x2A9CB8C8
 RAIN_STREAK = 0x30C8D8E8
 RAIN_C = 0x3CA8B8C8             # ARGB rain lines when outdoors
+
+# --- round 3: Route 9 and the land beyond the map (no map row was added) -------------------
+# Everything outside the grid is a flat ground plane made of bands that run along x (east-west)
+# forever, so the road continues past both ends of the lot. Rows 0-1 (y 0..1.2) stay the map's
+# road strip (shoulder); the two lanes are y in [-7.1, -0.25]. TRAFFIC: drive at ROAD_LANE_Y.
+# OUT_Y0/OUT_Y1 band extents (ascending y), OUT_M material (OUT_C[L * N_OM + m]).
+ROAD_LANE_Y = [-1.9, -5.3]       # lane centres: [0] eastbound (+x, south lane), [1] westbound (-x)
+ROAD_Y_S = -0.25                # south edge line
+ROAD_Y_N = -7.1                 # north edge line
+ROAD_CENTER_Y = -3.6           # double yellow
+_ROW0_RGB = [sum([_FMAT_RGB[FMC[c]][ch] for c in range(MAP_W)]) / MAP_W for ch in range(3)]
+#            asphalt                                        white            yellow          gravel          grass         ditch water    field          far field     sidewalk        dark lot edge
+_OMAT_RGB = [(round(_ROW0_RGB[0]), round(_ROW0_RGB[1]), round(_ROW0_RGB[2])), (178, 180, 176), (196, 160, 60), (92, 86, 78), (40, 52, 34), (30, 38, 40), (36, 44, 30), (24, 30, 22), (112, 110, 106), (34, 40, 30)]
+N_OM = len(_OMAT_RGB)
+_OBANDS = [(-1e6, -40.0, 7), (-40.0, -13.0, 6), (-13.0, -10.7, 4), (-10.7, -9.3, 5), (-9.3, -7.95, 4),
+           (-7.95, -7.25, 3), (-7.25, -7.1, 1), (-7.1, -3.71, 0), (-3.71, -3.64, 2), (-3.64, -3.56, 0),
+           (-3.56, -3.49, 2), (-3.49, -0.40, 0), (-0.40, -0.25, 1), (-0.25, 1.2, 0), (1.2, 1.8, 8), (1.8, 1e6, 9)]
+N_OB = len(_OBANDS)
+OUT_Y0 = [b[0] for b in _OBANDS]
+OUT_Y1 = [b[1] for b in _OBANDS]
+OUT_M = [b[2] for b in _OBANDS]
+# light outside the map: coarse grid (2.4 m) per light state, unoccluded, floor height
+OUT_GX0 = -36.0
+OUT_GY0 = -43.2
+OUT_GS = 2.4
+OUT_GW = 42
+OUT_GH = 31
+_OAMB = (0.022, 0.028, 0.045)
+_OUTRGB = [[sum(L[3 + ch] * ((max(0, L[2] - 0.05) / d3) ** L[9]) / (1 + (d3 / L[6]) ** 2) ** 2 * max(0, 1 - (dh / L[7]) ** 2)
+                for L in _LIGHTS if L[8] in _STATE_GROUPS[s] and L[8] in (1, 5, 8)
+                for dh in [math.hypot(wx - L[0] * CELL, wy - L[1] * CELL)]
+                for d3 in [max(0.2, math.hypot(dh, L[2] - 0.05))]) * 0.95 + _OAMB[ch]
+             for ch in range(3)]
+            for s in range(N_STATES) for gy in range(OUT_GH) for gx in range(OUT_GW)
+            for wx in [OUT_GX0 + (gx + 0.5) * OUT_GS] for wy in [OUT_GY0 + (gy + 0.5) * OUT_GS]]
+OUTL = [min((((_SQ[j][0] - math.sqrt(v[0])) ** 2 + (_SQ[j][1] - math.sqrt(v[1])) ** 2 + (_SQ[j][2] - math.sqrt(v[2])) ** 2), j)
+            for j in range(N_LIT))[1] for v in _OUTRGB]
+OUT_C = [rgb(min(255, round(_OMAT_RGB[m][0] * _LIT[L][0])), min(255, round(_OMAT_RGB[m][1] * _LIT[L][1])),
+             min(255, round(_OMAT_RGB[m][2] * _LIT[L][2]))) if L < N_LIT else
+         rgb(_EMISSIVE[L - N_LIT][0], _EMISSIVE[L - N_LIT][1], _EMISSIVE[L - N_LIT][2])
+         for L in range(NLP) for m in range(N_OM)]
+OUT_TMAX = 400.0
+# the delivery truck lane east of the lot (TRAFFIC): asphalt x LANE_X0..LANE_X1 from the road to the alley
+LANE_X0 = MAP_W * CELL
+LANE_X1 = 33.6
+LANE_Y1 = 29.4
+# far silhouettes across the road (plane y = SIL_Y): a barn with a gambrel roof and a silo
+SIL_Y = -37.0
+SIL_X0 = 52.0
+SIL_STEP = 0.5
+SIL_H = [(4.6 + (2.6 if 2.0 <= x <= 12.0 else 0) * (1 - abs(x - 7.0) / 5.0) + (1.2 if 3.5 <= x <= 10.5 else 0) * (1 - abs(x - 7.0) / 3.5)
+          if 0 <= x <= 14.0 else (10.5 + math.sqrt(max(0, 2.25 - (x - 17.0) ** 2)) * 0.8 if 15.5 <= x <= 18.5 else
+                                  (3.2 if 19.0 <= x <= 25.0 else 0)))
+         for k in range(56) for x in [k * SIL_STEP]]
+N_SIL = len(SIL_H)
+SIL_C = rgb(15, 16, 21)
+SIL_WK0 = 10                    # one lit window in the barn (sample range, height m)
+SIL_WK1 = 11
+SIL_WZ0 = 2.3
+SIL_WZ1 = 3.1
+SIL_WIN_C = rgb(150, 112, 52)
+# gap of 1 m between barn and silo / shed reads as separate shapes; the far treeline is TREELINE
+
+# --- round 3: lighting zones (breakers) ----------------------------------------------------
+# zone_power[z] (engine list, 1 = on): 0 sales floor, 1 back room, 2 office + restroom,
+# 3 canopy + outside. A zone without power is lit like light state 2 (emergency lights).
+N_ZONES = 4
+ZONE_T = [3 if ch in "=_,;IPAHhFT#" else 1 if ch in ":BXLQVEd" else 2 if ch in "orpO" else 0 for ch in LEGEND]
+
+# --- round 3: front windows (window_set_state) ---------------------------------------------
+# panes are 2 cells (1.2 m) wide, pane id = cx // 2 along row WIN_ROW; state 0 intact,
+# 1 smashed (jagged hole), 2 boarded (plywood)
+WIN_ROW = 13
+N_WIN = MAP_W // 2
+WIN_CELLS = [c for c in range(NC) if TYPE[c] == TY_WINDOW]
+# hole outline per 1/16 of a pane: bottom / top height (m) of the hole, 0 0 = no hole
+# hole outline at 16 points across a pane (linearly interpolated): bottom / top height (m); a
+# rough ellipse around 1.6 m with a zigzag of glass teeth; outside the hole the pane is clear glass
+_SH_E = [math.sqrt(max(0, 1 - ((k - 7.5) / 7.9) ** 2)) for k in range(16)]
+SH_LO = [round(1.6 - 0.55 * _SH_E[k] * (1 - (0.22 if k % 2 == 1 else 0) - (0.3 if k in (5, 10) else 0)), 3) for k in range(16)]
+SH_HI = [round(1.62 + 0.6 * _SH_E[k] * (1 - (0.2 if k % 2 == 0 else 0) - (0.35 if k in (3, 12) else 0)), 3) for k in range(16)]
+SHARD_C = rgb(168, 188, 196)
+PLY_SH = [(1 if ((k * 7) % 5 < 2) else 0) for k in range(32)]
+WM_PLY = N_WM                   # two plywood shades appended to the wall materials (WALL_C)
+_PLY_RGB = [(150, 118, 78), (138, 106, 68)]
+PLY_C = [rgb(min(255, round(_PLY_RGB[m][0] * _LIT[L][0])), min(255, round(_PLY_RGB[m][1] * _LIT[L][1])),
+             min(255, round(_PLY_RGB[m][2] * _LIT[L][2]))) if L < N_LIT else rgb(200, 160, 110)
+         for L in range(NLP) for m in range(2)]
+PLY_SEAM = rgb(40, 32, 22)
+
+# --- round 3: flooding (flood_set) ---------------------------------------------------------
+# water comes in under the back exit and spreads over the back-room floor; FLOOD_CELLS sorted
+# by FLOOD_DIST (cells from the door); flood level 0..100 wets the first part of that order
+_FL_OK = [1 if (TYPE[c] in (TY_BACK, TY_DOOR_EXIT) or MAP[c // MAP_W][c % MAP_W] == "d") and LO[c] < 0.5 else 0
+          for c in range(NC)]
+_FL_SRC = [41 * MAP_W + 9, 41 * MAP_W + 10]
+_FL_D = [round(math.hypot(c % MAP_W - 9.5, c // MAP_W - 41) * 1.0 + ((c * 37) % 7) * 0.1, 2)
+         if _FL_OK[c] == 1 and c // MAP_W >= 32 and MAP[c // MAP_W][c % MAP_W] != "d" else 999 for c in range(NC)]
+_FL_C = [c for c in range(NC) if _FL_D[c] < 999]
+FLOOD_CELLS = [c for k in range(240) for c in _FL_C if math.floor(_FL_D[c] * 4) == k]
+N_FLOOD = len(FLOOD_CELLS)
+_WATER_RGB = (30, 38, 46)
+# WATER_C[L * 2 + far]: near water is dark, far water (grazing angle) mirrors more of the room
+WATER_C = [rgb(min(255, round(_WATER_RGB[0] * (0.5 + 0.3 * f) + 60 * _LIT[L][0] * (0.5 + 0.35 * f))),
+               min(255, round(_WATER_RGB[1] * (0.5 + 0.3 * f) + 66 * _LIT[L][1] * (0.5 + 0.35 * f))),
+               min(255, round(_WATER_RGB[2] * (0.5 + 0.3 * f) + 76 * _LIT[L][2] * (0.5 + 0.35 * f)))) if L < N_LIT else
+           rgb(round(_EMISSIVE[L - N_LIT][0] * 0.62), round(_EMISSIVE[L - N_LIT][1] * 0.6), round(_EMISSIVE[L - N_LIT][2] * 0.58))
+           for L in range(NLP) for f in range(2)]
+WATER_FAR = 2.6
+SPOT_DRAIN_X, SPOT_DRAIN_Y = 19.5 * CELL, 39.5 * CELL                         # floor drain, back room
+
+# --- round 3: shelf runs for shelf_shift (cell rectangles, inclusive) -------------------------
+# 0-2 aisle shelves (north to south), 3-4 stock shelving, 5 box pallet
+SHELF_X0 = [8, 8, 8, 4, 4, 15]
+SHELF_Y0 = [18, 22, 26, 33, 37, 37]
+SHELF_X1 = [27, 27, 27, 20, 12, 17]
+SHELF_Y1 = [19, 23, 27, 34, 38, 39]
+N_SHELF_RUNS = len(SHELF_X0)
+TYPE_FIRST = [min([c for c in range(NC) if TYPE[c] == t], default=0) for t in range(N_TYPES)]
 
 # --- camera ----------------------------------------------------------------------------
 COLS = 120

@@ -62,6 +62,14 @@ Quick reference for the most commonly used Scratch block opcodes when building y
 | `sound_setvolumeto` | Set volume to | `VOLUME` (number) |
 | `sound_volume` | Volume reporter | (none) |
 
+## Text to Speech Blocks (extension `text2speech`, online)
+
+| Opcode | DSL | Inputs |
+|--------|-----|--------|
+| `text2speech_speakAndWait` | `speak_and_wait(text)` / `speak(text)` | `WORDS` (text, first 128 chars spoken) |
+| `text2speech_setVoice` | `set_voice("alto")` | `VOICE` (menu `text2speech_menu_voices`: ALTO, TENOR, SQUEAK, GIANT, KITTEN) |
+| `text2speech_setLanguage` | `set_language("en")` | `LANGUAGE` (menu `text2speech_menu_languages`: en, ja, es, fr, de, zh-cn, ...) |
+
 ## Event Blocks
 
 | Opcode | Description | Inputs | Fields |

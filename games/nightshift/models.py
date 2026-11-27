@@ -10,13 +10,16 @@ from models_npc import *
 from models_props import *
 from models_env import *
 from models_vm import *
+from models_round3 import *
 
 LOD_DIST = 4.0
 TEX_DIST = 6.0
 
-# kinds: 0-3 people, 4-20 props, 21-59 env, padding (empty), 60-68 viewmodels, 69.. more env (ENV2)
+# kinds: 0-3 people, 4-20 props, 21-59 env, padding (empty), 60-68 viewmodels, 69-98 more env (ENV2),
+# 99-199 round 3 (models_round3.py; 190-197 are viewmodels)
 _MA_RAW = (NPC_MODELS + PROP_MODELS + ENV_MODELS + [[]] * (VM_FIRST_KIND - 21 - len(ENV_MODELS)) + VM_MODELS
-           + [[]] * (ENV2_FIRST_KIND - VM_FIRST_KIND - len(VM_MODELS)) + ENV2_MODELS)
+           + [[]] * (ENV2_FIRST_KIND - VM_FIRST_KIND - len(VM_MODELS)) + ENV2_MODELS
+           + [[]] * (ROUND3_FIRST_KIND - ENV2_FIRST_KIND - len(ENV2_MODELS)) + ROUND3_MODELS)
 N_KINDS = len(_MA_RAW)
 # 9-tuples -> 12-tuples; LOD parts (flag 1) last within each model
 _MA_N = [[p + (0, 0, 0) if len(p) == 9 else p for p in m] for m in _MA_RAW]
@@ -32,6 +35,10 @@ MODEL_RADIUS = [round(max([0.05] + [math.sqrt((abs(p[0]) + max(p[2], p[3]) + abs
                               math.sqrt((abs(p[0]) + p[2] + abs(p[8]) * 0.09 * (abs(p[8]) < 2)) ** 2
                                         + (abs(p[1]) + p[3]) ** 2) for p in m]), 3) for m in _MA_M]
 MODEL_TOP = [round(max([0.0] + [p[5] for p in m]), 3) for m in _MA_M]
+# crosshair pick height above obj_z: middle of the model's always-drawn parts (floor-anchored decor -> its real height)
+MODEL_PICK_Z = [round((min([9.0] + [p[4] for p in m if p[8] in (0, 3) or abs(p[8]) < 2]) +
+                       max([0.0] + [p[5] for p in m if p[8] in (0, 3) or abs(p[8]) < 2])) / 2, 3) if len(m) > 0 else 0.5
+                for m in _MA_M]
 
 # collision radius per kind (0 = walk through); people use their own logic if they like
 _MA_SOLID = [0.25, 0.25, 0.0, 0.25,                                              # 0-3
@@ -40,13 +47,14 @@ _MA_SOLID = [0.25, 0.25, 0.0, 0.25,                                             
              0.25, 0.25, 0.25, 0.28,                                             # 21-24 customers
              0.0, 0.3, 0.3, 0.0, 0.0, 0.0, 0.3, 0.25, 0.3, 0.2,                  # 25-34
              0.45, 0.2, 0.3, 0.3, 0.3, 0.0, 0.3, 0.0, 0.3, 0.0, 0.0, 0.25, 0.0, 0.3]   # 35-48
-MODEL_SOLID = [_MA_SOLID[k] if k < len(_MA_SOLID) else ENV_SOLID_R[ENV_SOLID_K.index(k)] if k in ENV_SOLID_K else 0.0
-               for k in range(N_KINDS)]
+MODEL_SOLID = [_MA_SOLID[k] if k < len(_MA_SOLID) else ENV_SOLID_R[ENV_SOLID_K.index(k)] if k in ENV_SOLID_K else
+               R3_SOLID_R[R3_SOLID_K.index(k)] if k in R3_SOLID_K else 0.0 for k in range(N_KINDS)]
 _MA_NEAR = [7, 13, 17, 18, 19, 28, 29, 30, 44]                                  # small things: 10 m
 # indoor decor is only drawn nearby (the engine does not cull objects behind walls)
 _MA_ROOM = [26, 27, 31, 32, 33, 34, 39, 40, 41, 42, 43, 45, 46, 47]            # 12 m
 MODEL_DRAW_DIST = [10.0 if k in _MA_NEAR else 25.0 if k == 25 else 12.0 if k in _MA_ROOM else
-                   ENV_DRAW_D[ENV_DRAW_K.index(k)] if k in ENV_DRAW_K else 40.0 for k in range(N_KINDS)]
+                   ENV_DRAW_D[ENV_DRAW_K.index(k)] if k in ENV_DRAW_K else
+                   R3_DRAW_D[R3_DRAW_K.index(k)] if k in R3_DRAW_K else 40.0 for k in range(N_KINDS)]
 
 # --- per part ----------------------------------------------------------------------------
 MP_CX = [round(p[0], 4) for p in _MA_P]
@@ -56,7 +64,8 @@ MP_HW = [round(p[3], 4) for p in _MA_P]
 MP_Z0 = [round(p[4], 4) for p in _MA_P]
 MP_Z1 = [round(p[5], 4) for p in _MA_P]
 MP_SWING = [round(p[8] * 0.09, 4) if abs(p[8]) < 2 else 0 for p in _MA_P]
-MP_POSE = [1 if p[8] == 2 else 2 if p[8] == 3 else 0 for p in _MA_P]
+# pose: 1 only obj_pose == 1, 2 only obj_pose != 1, 10 + p only obj_pose == p (engine: pose2 = obj_pose + 10)
+MP_POSE = [1 if p[8] == 2 else 2 if p[8] == 3 else p[8] if p[8] >= 10 else 0 for p in _MA_P]
 MP_SHAPE = [p[9] for p in _MA_P]
 MP_DIAG = [round(math.sqrt((p[2] * p[2] + p[3] * p[3]) / 2), 4) for p in _MA_P]
 MP_YAW = [p[10] for p in _MA_P]
@@ -68,6 +77,9 @@ MP_TEXALL = [(p[11] >> 2) & 1 for p in _MA_P]
 
 # colors: tuple -> rgb, int < 0 -> slot, int >= 100 -> texture, (tex, base) -> texture + base
 _MA_SR = [p[6] for p in _MA_P]
+# face parts: their texture is swapped for FACE_TEX[obj_pose] when that is >= 0 (wrong faces)
+MP_FACE = [((1 if (len(c) == 2 and c[0] in FACE_TILES) else 0) if str(c)[0] in "([" else (1 if c in FACE_TILES else 0))
+           for c in _MA_SR]
 _MA_TR = [p[7] for p in _MA_P]
 MP_TEX = [(c[0] - 100 if len(c) == 2 else -1) if str(c)[0] in "([" else (c - 100 if c >= 100 else -1) for c in _MA_SR]
 _MA_SB = [(c[1] if len(c) == 2 else c) if str(c)[0] in "([" else (TEX_BASE_RGB[c - 100] if c >= 100 else c)

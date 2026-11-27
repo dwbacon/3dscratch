@@ -166,3 +166,13 @@ Back-room walls have 4 variants each (cinder A-D, office panel A-C + plaque, res
 * New story props are 3D models with `model_tex.png` labels (sticky note, lined note, clipping,
   old schedule, pill bottle + pharmacy bag, staff photo, 20 YRS plaque, pole sign, route shield,
   pump numbers, ...): see CONTENT.md. No wall tiles were renumbered or appended.
+
+## Round 3 (MODELS + ART agent)
+
+* `floors.png` gains the Route 9 tiles (appended, earlier tiles unchanged): `F_ROAD` 22 (worn asphalt,
+  tar-sealed cracks), `F_ROAD_CENTER` 23 (double yellow along x, rows 13-18), `F_ROAD_EDGE_N` 24 / `F_ROAD_EDGE_S`
+  25 (white edge line rows 2-4 / 27-29), `F_VERGE` 26 (gravel + weeds), `F_DITCH` 27 (wet grass, muddy water).
+  `N_FLOOR_TILES = 28`; flat-path colors extended; `F_ROAD_LINE_ROWS` gives the painted bands.
+* `model_tex.png` grows to 162 tiles (faces, jobs, road signs, delivery labels, story items, checkout POV art);
+  see MODELS.md section 8. Same palette rules: muted base colors, saturated only for packaging, signage, lit
+  things and Danny's yellow raincoat (the brightest object in the store on purpose).

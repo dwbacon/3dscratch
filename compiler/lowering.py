@@ -29,6 +29,9 @@ _NAME_REF_CALLS = {"show_variable", "hide_variable", "show_list", "hide_list", "
 _MODULE_NAMES = {"math", "random"}
 
 
+_ARG_ID_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+
 class ProcInfo:
     """A user function compiled to a Scratch custom block."""
 
@@ -53,7 +56,9 @@ class ProcInfo:
         self.warp = warp  # None = decide automatically
         self.prefix = node.name
         self.ret_var = f"{node.name}.return"
-        self.arg_ids = [f"{node.name}.arg.{p}" for p in self.params]
+        # Short argument ids (they are only input keys; the editor shows argumentnames).
+        # Letters only: integer-like keys would be reordered by JavaScript objects.
+        self.arg_ids = [_ARG_ID_CHARS[i] if i < len(_ARG_ID_CHARS) else f"a{i}" for i in range(len(self.params))]
         self.reporter_params: Set[str] = set(self.params)  # params read via argument reporters
         self.lowered: List[ast.stmt] = []
 
@@ -270,6 +275,22 @@ class Lowerer:
             pre += _set_loc([ast.Expr(value=call), _assign(tmp, _name(info.ret_var))], expr)
             return pre, _name(tmp)
 
+        if isinstance(expr, ast.BoolOp) and any(self._calls_proc(v) for v in expr.values[1:]):
+            # Short-circuit: later operands that call functions run only when needed.
+            # Pure operands stay a plain operator_and/or (both sides are evaluated,
+            # which is harmless without side effects).
+            tmp = self.fresh("t")
+            is_and = isinstance(expr.op, ast.And)
+            done = _assign(tmp, _num(1 if is_and else 0))
+            fail = _num(0 if is_and else 1)
+            inner: List[ast.stmt] = [done]
+            for v in reversed(expr.values):
+                p, nv = self.hoist(v)
+                test = nv if is_and else ast.UnaryOp(op=ast.Not(), operand=nv)
+                inner = p + [_set_loc(ast.If(test=test, body=inner, orelse=[]), expr)]
+            pre = [_set_loc(_assign(tmp, fail), expr)] + inner
+            return pre, _set_loc(ast.Compare(left=_name(tmp), ops=[ast.Eq()], comparators=[_num(1)]), expr)
+
         if isinstance(expr, ast.IfExp):
             pre, test = self.hoist(expr.test)
             tmp = self.fresh("t")
@@ -363,6 +384,10 @@ class Lowerer:
                         new_list.append(item)
                 setattr(expr, field, new_list)
         return pre, expr
+
+    def _calls_proc(self, expr: ast.expr) -> bool:
+        return any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in self.procs
+                   for n in ast.walk(expr))
 
     def hoist_call_args(self, call: ast.Call) -> Tuple[List[ast.stmt], ast.Call]:
         pre: List[ast.stmt] = []
@@ -799,3 +824,63 @@ def add_recursion_frames(info: ProcInfo, cycle: Set[str]) -> None:
         return out
 
     info.lowered = wrap(info.lowered)
+
+
+# ---------------------------------------------------------------------------
+# Peephole: drop single-use call temporaries
+# ---------------------------------------------------------------------------
+
+def fold_call_temps(body: List[ast.stmt], prefix: str) -> List[ast.stmt]:
+    """`f(); _t1 = f.return; x = _t1 + 1`  ->  `f(); x = f.return + 1`.
+
+    Only when the temporary is written once, read once, and the read is in the
+    *head* of the very next statement (assignment value, call arguments, `if`
+    test), so no other call can run in between and clobber `f.return`."""
+    tmp_prefix = f"{prefix}._t"
+    reads: Dict[str, int] = {}
+    writes: Dict[str, int] = {}
+    for n in ast.walk(ast.Module(body=body, type_ignores=[])):
+        if isinstance(n, ast.Name) and n.id.startswith(tmp_prefix):
+            d = writes if isinstance(n.ctx, ast.Store) else reads
+            d[n.id] = d.get(n.id, 0) + 1
+
+    def heads(stmt: ast.stmt) -> List[ast.expr]:
+        if isinstance(stmt, ast.Assign):
+            out = [stmt.value]
+            for t in stmt.targets:
+                if isinstance(t, ast.Subscript):
+                    out.append(t.slice)
+            return out
+        if isinstance(stmt, ast.AugAssign):
+            return [stmt.value]
+        if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
+            return list(stmt.value.args) + [k.value for k in stmt.value.keywords]
+        if isinstance(stmt, ast.If):
+            return [stmt.test]
+        return []
+
+    def visit(stmts: List[ast.stmt]) -> List[ast.stmt]:
+        out: List[ast.stmt] = []
+        i = 0
+        while i < len(stmts):
+            s = stmts[i]
+            for field in ("body", "orelse"):
+                if isinstance(getattr(s, field, None), list) and getattr(s, field):
+                    setattr(s, field, visit(getattr(s, field)))
+            if (isinstance(s, ast.Assign) and len(s.targets) == 1 and isinstance(s.targets[0], ast.Name)
+                    and s.targets[0].id.startswith(tmp_prefix) and isinstance(s.value, ast.Name)
+                    and s.value.id.endswith(".return") and i + 1 < len(stmts)):
+                tmp = s.targets[0].id
+                nxt = stmts[i + 1]
+                if writes.get(tmp) == 1 and reads.get(tmp) == 1:
+                    found = [h for h in heads(nxt)
+                             if any(isinstance(n, ast.Name) and n.id == tmp for n in ast.walk(h))]
+                    if found:
+                        Renamer({tmp: s.value.id}).visit(nxt)
+                        i += 1
+                        continue
+            out.append(s)
+            i += 1
+        return out
+
+    return visit(body)

@@ -4,7 +4,8 @@
   scratchpy check game.py                    compile without writing; errors + warnings
   scratchpy run game.py|game.sb3 [--png f]   run headlessly, print say() output and final state
   scratchpy bench game.py [--frames N]       frames/second in TurboWarp and plain Scratch modes
-  scratchpy stats game.py                    block counts per function, bloat ratio
+  scratchpy stats game.py [--size]           block counts per function, bloat ratio; --size: project.json bytes by list/opcode/script
+  (build/check/run/bench/stats take --pack auto|on|off and --short-locals; see compiler/packing.py)
   scratchpy validate game.sb3                editor-compatibility checks
   scratchpy difftest prog.py ...             compare CPython vs Scratch output
   scratchpy test                             full test suite (unit + differential)
@@ -28,8 +29,15 @@ from compiler.errors import CompileError  # noqa: E402
 from compiler.sb3_compiler import SB3Compiler  # noqa: E402
 
 
-def _compile(path: Path, embed_source: bool = True):
-    compiler = SB3Compiler(embed_source=embed_source)
+def _copts(args) -> dict:
+    """--pack / --short-locals (None = the file's `# scratchpy:` pragma or the default)."""
+    return {"pack": getattr(args, "pack", None),
+            "short_locals": True if getattr(args, "short_locals", False) else None,
+            "drop_shadows": True if getattr(args, "drop_shadows", False) else None}
+
+
+def _compile(path: Path, embed_source: bool = True, args=None):
+    compiler = SB3Compiler(embed_source=embed_source, **(_copts(args) if args else {}))
     project = compiler.compile(path.read_text(encoding="utf-8"), filename=str(path.resolve()))
     return compiler, project
 
@@ -52,7 +60,7 @@ def cmd_build(args) -> int:
     from .validate import validate_sb3
     src = Path(args.input)
     out = Path(args.output) if args.output else src.with_suffix(".sb3")
-    compiler = SB3Compiler(embed_source=not args.no_source)
+    compiler = SB3Compiler(embed_source=not args.no_source, **_copts(args))
     try:
         project = compiler.compile(src.read_text(encoding="utf-8"), filename=str(src.resolve()))
     except CompileError as e:
@@ -62,6 +70,7 @@ def cmd_build(args) -> int:
     st = compiler.stats
     print(f"built {out}  ({st['blocks']} blocks, {st['procedures']} procedures, {st['variables']} variables, "
           f"{st['lists']} lists, {st['data_list_items']} list items, {len(compiler.asset_store.files)} assets)")
+    _print_pack(compiler, project)
     for w in compiler.warnings:
         print(f"warning: {w}")
     problems = validate_sb3(str(out))
@@ -73,11 +82,24 @@ def cmd_build(args) -> int:
     return 0
 
 
+def _print_pack(compiler: SB3Compiler, project) -> None:
+    rep = compiler.pack_report or {}
+    size = len(json.dumps(project, separators=(",", ":")))
+    msg = f"project.json {size / 1024:.0f} KB ({size / (5 * 1024 * 1024) * 100:.0f}% of 5 MB)"
+    if rep.get("packed"):
+        before = sum(p["before"] for p in rep["packed"])
+        after = sum(p["after"] for p in rep["packed"])
+        msg += f"; packed {len(rep['packed'])} lists {before / 1024:.0f} KB -> {after / 1024:.0f} KB"
+    if rep.get("merged"):
+        msg += f"; {len(rep['merged'])} duplicate lists merged"
+    print(msg)
+
+
 def cmd_check(args) -> int:
     compiler = SB3Compiler(embed_source=False)
     status = 0
     for f in args.inputs:
-        compiler = SB3Compiler(embed_source=False)
+        compiler = SB3Compiler(embed_source=False, **_copts(args))
         try:
             compiler.compile(Path(f).read_text(encoding="utf-8"), filename=str(Path(f).resolve()))
             print(f"ok   {f} ({compiler.stats['blocks']} blocks)")
@@ -89,10 +111,10 @@ def cmd_check(args) -> int:
     return status
 
 
-def _sb3_for(path: Path, tmpdir: str) -> Path:
+def _sb3_for(path: Path, tmpdir: str, args=None) -> Path:
     if path.suffix == ".sb3":
         return path
-    compiler, project = _compile(path, embed_source=False)
+    compiler, project = _compile(path, embed_source=False, args=args)
     out = Path(tmpdir) / (path.stem + ".sb3")
     compiler.save_sb3(project, str(out))
     return out
@@ -102,7 +124,7 @@ def cmd_run(args) -> int:
     from .runner import run_sb3
     with tempfile.TemporaryDirectory() as tmp:
         try:
-            sb3 = _sb3_for(Path(args.input), tmp)
+            sb3 = _sb3_for(Path(args.input), tmp, args)
         except CompileError as e:
             _print_error(e)
             return 1
@@ -114,6 +136,8 @@ def cmd_run(args) -> int:
         return 0 if result.get("ok") else 1
     for s in result.get("says", []):
         print(f"[{s['sprite']}] {s['message']}")
+    for s in result.get("speech", []):
+        print(f"[{s['sprite']}] (speaks, {s.get('voice')}/{s.get('language')}, frame {s['frame']}) {s['text']}")
     state = "finished" if result.get("idle") else "still running"
     print(f"-- {result.get('frames')} frames ({result.get('simulatedMs')} ms simulated, {result.get('wallMs')} ms real), {state}")
     pen = result.get("pen", {})
@@ -132,7 +156,7 @@ def cmd_run(args) -> int:
 def cmd_bench(args) -> int:
     from .runner import run_sb3
     with tempfile.TemporaryDirectory() as tmp:
-        sb3 = _sb3_for(Path(args.input), tmp)
+        sb3 = _sb3_for(Path(args.input), tmp, args)
         rows = []
         for label, jit in (("TurboWarp (compiled)", True), ("Scratch (interpreted)", False)):
             if not jit and args.turbowarp_only:
@@ -151,10 +175,18 @@ def cmd_bench(args) -> int:
 def cmd_stats(args) -> int:
     path = Path(args.input)
     try:
-        compiler, project = _compile(path, embed_source=False)
+        compiler, project = _compile(path, embed_source=False, args=args)
     except CompileError as e:
         _print_error(e)
         return 1
+    if args.size:
+        from .size_report import analyze, format_report
+        print(format_report(analyze(project), args.top))
+        if compiler.pack_report.get("packed"):
+            print("\npacked lists (before -> after, bytes):")
+            for p in compiler.pack_report["packed"]:
+                print(f"  {p['name']:32s}{p['before']:9d} -> {p['after']:8d}  w={p['w']} {p['mode']}")
+        return 0
     st = compiler.stats
     lines = _source_lines(compiler)
     print(f"{path.name}: {st['blocks']} blocks from {lines} lines of Python "
@@ -237,14 +269,26 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="scratchpy", description="Python -> Scratch 3 compiler and toolkit")
     sub = p.add_subparsers(dest="command", required=True)
 
+    def size_opts(sp):
+        sp.add_argument("--pack", choices=("auto", "on", "off"), default=None,
+                        help="pack big constant lists into strings decoded at startup "
+                             "(default: the file's '# scratchpy: pack=...' pragma, else auto)")
+        sp.add_argument("--short-locals", action="store_true",
+                        help="name function locals 'var' instead of 'func.var' (smaller project.json)")
+        sp.add_argument("--drop-shadows", action="store_true",
+                        help="omit text boxes hidden under reporters (runtime-identical; in the editor a "
+                             "dragged-out reporter leaves an empty slot)")
+
     b = sub.add_parser("build", help="compile a .py file to .sb3")
     b.add_argument("input")
     b.add_argument("-o", "--output")
     b.add_argument("--no-source", action="store_true", help="don't embed the Python source in the project")
+    size_opts(b)
     b.set_defaults(func=cmd_build)
 
     c = sub.add_parser("check", help="compile without writing output")
     c.add_argument("inputs", nargs="+")
+    size_opts(c)
     c.set_defaults(func=cmd_check)
 
     r = sub.add_parser("run", help="run a .py or .sb3 headlessly")
@@ -260,6 +304,7 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--seed", type=int, default=1)
     r.add_argument("--vars", action="store_true", help="print final variable values")
     r.add_argument("--json", action="store_true")
+    size_opts(r)
     r.set_defaults(func=cmd_run)
 
     be = sub.add_parser("bench", help="measure frame time")
@@ -267,11 +312,14 @@ def build_parser() -> argparse.ArgumentParser:
     be.add_argument("--frames", type=int, default=90)
     be.add_argument("--max-wall-ms", type=int, default=120000)
     be.add_argument("--turbowarp-only", action="store_true")
+    size_opts(be)
     be.set_defaults(func=cmd_bench)
 
     s = sub.add_parser("stats", help="block counts and bloat")
     s.add_argument("input")
     s.add_argument("--top", type=int, default=15)
+    s.add_argument("--size", action="store_true", help="where the bytes of project.json go (lists, opcodes, scripts)")
+    size_opts(s)
     s.set_defaults(func=cmd_stats)
 
     v = sub.add_parser("validate", help="check .sb3 files for editor compatibility")

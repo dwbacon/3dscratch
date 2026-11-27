@@ -2458,6 +2458,41 @@ def floor_tile(name, rng):
                     cv.set(x, y, line)
                 elif (x + (y // 8) * 11) % 32 == 0:
                     cv.set(x, y, line)
+    elif name in ("F_ROAD", "F_ROAD_CENTER", "F_ROAD_EDGE_N", "F_ROAD_EDGE_S"):
+        speckle(cv, rng, 150, shade(base, 1.3), 0.5)
+        speckle(cv, rng, 90, shade(base, 0.72), 0.6)
+        for _ in range(2):                                   # tar-sealed cracks (glossy black)
+            x, y = rng.randrange(32), rng.randrange(32)
+            for k in range(rng.randint(6, 14)):
+                cv.set(x, y, (22, 22, 24), 0.8)
+                x += rng.choice((1, 1, 0)); y += rng.choice((-1, 0, 1))
+        if name == "F_ROAD_CENTER":
+            for y0 in (13, 17):
+                cv.rect(0, y0, 32, y0 + 2, (196, 166, 56), 0.9)
+                speckle(cv, rng, 10, base, 0.5, y0, y0 + 2)       # worn paint
+        if name == "F_ROAD_EDGE_N":
+            cv.rect(0, 2, 32, 5, (200, 200, 190), 0.85)
+        if name == "F_ROAD_EDGE_S":
+            cv.rect(0, 27, 32, 30, (200, 200, 190), 0.85)
+    elif name == "F_VERGE":
+        for _ in range(300):
+            x, y = rng.randrange(32), rng.randrange(32)
+            cv.set(x, y, jit(rng.choice([(96, 90, 78), (58, 54, 46), (120, 112, 96)]), rng, 6))
+        for _ in range(26):                                  # weed tufts
+            x, y = rng.randrange(32), rng.randrange(32)
+            cv.rect(x, y, x + 2, y + 1, jit((52, 72, 38), rng, 8))
+    elif name == "F_DITCH":
+        for y in range(32):
+            for x in range(32):
+                if (x * 7 + y * 3) % 5 == 0:
+                    cv.set(x, y, jit((50, 70, 40), rng, 8))
+        for y in range(32):
+            for x in range(32):
+                d = math.hypot((x - 16) / 14, (y - 17) / 6)
+                if d < 1:
+                    cv.set(x, y, (34, 42, 50), 0.85)
+                    if rng.random() < 0.04:
+                        cv.set(x, y, (90, 100, 120), 0.5)       # glints
     elif name.startswith("C_"):
         # drop ceiling: 2x2 ft panels (16 px) with T-bar grid
         for y in range(32):

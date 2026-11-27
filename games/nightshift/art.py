@@ -464,21 +464,33 @@ C_WATER_STAIN = 18      # drop ceiling with a brown water stain + sagging panel
 C_DECK = 19             # exposed deck + pipe (back room alternative)
 C_CANOPY = 20           # canopy underside: metal pans + recessed light
 C_TROFFER_OFF = 21      # troffer, lights off (blackout)
-N_FLOOR_TILES = 22
+# round 3 road (MODELS agent): Route 9 north of the map (y < 0), x = east along the road
+F_ROAD = 22             # worn two-lane asphalt, tar-sealed cracks
+F_ROAD_CENTER = 23      # double yellow centre line along x through the tile middle (rows 13-18)
+F_ROAD_EDGE_N = 24      # white edge line along the north side of the tile (rows 2-4)
+F_ROAD_EDGE_S = 25      # white edge line along the south side of the tile (rows 27-29)
+F_VERGE = 26            # gravel shoulder with weeds
+F_DITCH = 27            # wet grass and muddy standing water
+N_FLOOR_TILES = 28
 # Cheap rendering: flat F_BASE_RGB plus grid lines of color F_LINE_RGB every F_GRID_M
 # meters (0 = no lines) reproduces each tile's look closely.
 F_BASE_RGB = [(204, 202, 192), (200, 200, 192), (128, 126, 122), (122, 120, 116), (82, 86, 104),
               (176, 190, 194), (52, 53, 56), (48, 49, 52), (110, 108, 104), (40, 42, 48), (30, 31, 34),
               (112, 112, 108), (150, 148, 140), (56, 52, 46), (96, 84, 66),
               (222, 224, 224), (218, 220, 220), (226, 228, 230), (214, 210, 200), (150, 150, 148),
-              (196, 198, 200), (150, 152, 154)]
+              (196, 198, 200), (150, 152, 154),
+              (46, 47, 50), (46, 47, 50), (46, 47, 50), (46, 47, 50), (70, 66, 56), (40, 48, 34)]
 F_LINE_RGB = [(176, 174, 164), (172, 170, 160), (100, 98, 94), (98, 96, 92), (82, 86, 104),
               (140, 150, 150), (52, 53, 56), (48, 49, 52), (80, 78, 74), (40, 42, 48), (30, 31, 34),
               (88, 88, 84), (150, 148, 140), (56, 52, 46), (50, 42, 32),
               (170, 172, 172), (170, 172, 172), (170, 172, 172), (170, 172, 172), (120, 120, 118),
-              (160, 162, 164), (170, 172, 172)]
+              (160, 162, 164), (170, 172, 172),
+              (36, 37, 40), (196, 166, 56), (200, 200, 190), (200, 200, 190), (52, 50, 42), (34, 42, 50)]
 F_GRID_M = [0.25, 0.25, 1.0, 1.0, 0, 0.125, 0, 0, 1.0, 0, 0, 1.0, 0, 0, 0.25,
-            0.5, 0.5, 0.5, 0.5, 0, 0, 0.5]
+            0.5, 0.5, 0.5, 0.5, 0, 0, 0.5,
+            0, 0, 0, 0, 0, 0]
+# F_ROAD_CENTER / EDGE: the line color is F_LINE_RGB; its band (rows of 32) for the flat path:
+F_ROAD_LINE_ROWS = [(13, 18), (2, 4), (27, 29)]     # CENTER, EDGE_N, EDGE_S (inclusive)
 
 # aligned with world.LEGEND "=_,;IWwGDdE.:orSCMKRBX#" (-1 = none / not textured)
 TYPE_FLOOR_TILE = [F_WET, F_CURB, F_ASPHALT, F_PAD, F_ISLAND, -1, -1, -1, F_LINOLEUM, F_LINOLEUM, F_CONCRETE,

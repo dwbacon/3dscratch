@@ -187,6 +187,8 @@ def ui_set_backdrop(n):
 # ---------------------------------------------------------------- text helpers
 
 def ui_clock_text():
+    if an_clock_stuck == 1:          # round3 ANOMALY: every clock reads 2:14
+        return "2:14 AM"
     uct_t = 1080 + math.floor(clock)
     uct_h = math.floor(uct_t / 60) % 24
     uct_m = uct_t % 60
@@ -212,6 +214,12 @@ def ui_speaker_name(s):
         return "Radio"
     if s == "customer":
         return "Customer"
+    if s == "karen" or s == "trucker" or s == "nurse" or s == "teen" or s == "kid" or s == "drunk":
+        return "Customer"
+    if s == "trooper":
+        return "Trooper"
+    if s == "caller" or s == "phone_robot" or s == "phone_kid" or s == "phone_man" or s == "phone_woman" or s == "phone_old":
+        return "Phone"
     return s
 
 
@@ -326,8 +334,9 @@ def ui_notify(text):
 
 
 def ui_show_note(title, body):
-    global ui_note_on, ui_note_title
+    global ui_note_on, ui_note_title, ui_insp_art1
     ui_note_title = title
+    ui_insp_art1 = 0
     wrap_text(body, 270, 1)
     ui_copy_note_lines()
     ui_note_on = 1
@@ -337,6 +346,86 @@ def ui_show_note(title, body):
 def ui_hide_note():
     global ui_note_on
     ui_note_on = 0
+
+
+# ---- STORY (round 3c): inspect close-up = the note panel + a pen-drawn picture of the thing
+def ui_show_inspect(title, body, art_id):
+    """art_id: 0 photo, 1 paper, 2 card/badge, 3 poster/flyer, 4 crayon drawing, 5 receipt, 6 box."""
+    global ui_insp_art1
+    ui_show_note(title, body)
+    ui_insp_art1 = art_id + 1
+
+
+def ui_ink_line(x0, y0, x1, y1, w, color):
+    pen_set_color(color)
+    pen_set_size(w)
+    go_to_xy(x0, y0)
+    pen_down()
+    go_to_xy(x1, y1)
+    pen_up()
+
+
+def ui_draw_inspect_art():
+    """Left of the note panel (x -234..-158): a small close-up of the item."""
+    uia_a = ui_insp_art1 - 1
+    ui_rect(-231, 54, -157, -50, 0x0C0C10)            # shadow
+    if uia_a == 0 or uia_a == 4:
+        ui_rect(-234, 58, -160, -46, 0xF2EFE6)        # print border / paper
+        if uia_a == 0:
+            ui_rect(-228, 52, -166, -20, 0x46505C)    # faded photo: rain-grey sky
+            ui_rect(-228, -8, -166, -20, 0x5C5A54)    # asphalt
+            ui_rect(-188, 30, -176, -12, 0x5A6A70)    # tall figure (coveralls)
+            ui_rect(-186, 38, -178, 30, 0xD8A880)
+            ui_rect(-207, 14, -195, -12, 0xF2C318)    # small figure: yellow raincoat
+            ui_rect(-205, 20, -197, 13, 0xF2C318)     # hood up
+            ui_rect(-219, 24, -213, -12, 0x2E8A4A)    # pump
+            draw_text("1985", -228, -30, 1, 0x7A7468)
+        else:
+            ui_rect(-226, 30, -212, -14, 0x2EA84A)    # green pumps
+            ui_rect(-206, 30, -192, -14, 0x2EA84A)
+            ui_ink_line(-176, 44, -176, 44, 14, 0xF7D21E)   # sun
+            ui_ink_line(-182, 6, -182, -18, 2, 0x303030)    # stick dad
+            ui_ink_line(-182, -18, -186, -30, 2, 0x303030)
+            ui_ink_line(-182, -18, -178, -30, 2, 0x303030)
+            ui_ink_line(-170, -10, -170, -24, 3, 0xF2C318)  # kid in yellow
+            ui_ink_line(-170, -24, -172, -32, 2, 0xF2C318)
+            ui_ink_line(-176, -6, -172, -12, 2, 0x303030)   # holding hands
+            draw_text("DANNY 7", -228, -34, 1, 0xD03020)
+    elif uia_a == 1:
+        ui_rect(-234, 58, -160, -46, 0xE6E0C8)
+        uia_y = 48
+        for i in range(9):
+            ui_ink_line(-226, uia_y, -168 - (i % 3) * 8, uia_y, 1, 0x7A7468)
+            uia_y -= 10
+    elif uia_a == 2:
+        ui_rect(-232, 34, -162, -22, 0xF4F0E0)
+        ui_rect(-232, 34, -162, 22, 0xC0302A)
+        ui_rect(-226, 14, -206, -14, 0x8A9098)        # little photo
+        ui_ink_line(-200, 8, -168, 8, 1, 0x505050)
+        ui_ink_line(-200, 0, -172, 0, 1, 0x505050)
+        ui_ink_line(-200, -8, -176, -8, 1, 0x505050)
+    elif uia_a == 3:
+        ui_rect(-234, 58, -160, -46, 0xF6F6F0)
+        ui_rect(-234, 58, -160, 38, 0xC0302A)
+        draw_text("HELP", -214, 52, 1, 0xFFFFFF)
+        ui_rect(-218, 30, -176, -4, 0x6A7078)
+        uia_y = -12
+        for i in range(4):
+            ui_ink_line(-226, uia_y, -168, uia_y, 1, 0x404040)
+            uia_y -= 8
+    elif uia_a == 5:
+        ui_rect(-214, 58, -180, -46, 0xF4F2EA)
+        uia_y = 48
+        for i in range(8):
+            ui_ink_line(-210, uia_y, -186, uia_y, 1, 0x8A8A84)
+            uia_y -= 8
+        draw_text("02:14", -212, -16, 1, 0x202020)
+        ui_ink_line(-197, 66, -197, 30, 2, 0x606060)  # the spike
+    else:
+        ui_rect(-234, 30, -160, -46, 0x9A7448)        # box
+        ui_rect(-234, 40, -160, 30, 0x7A5A36)         # open flaps
+        ui_rect(-218, 44, -204, 30, 0xF2C318)         # (something yellow was here)
+        draw_text("DANNY", -222, 8, 1, 0x2A1E12)
 
 
 def ui_show_checkout(items_text, total_text):
@@ -545,7 +634,7 @@ def ui_update():
     elif game_state == "ending":
         ui_end_t += dt
         if ui_end_t > 1 + len(ui_end_lines) * 0.6:
-            if ending_id == 3:
+            if ending_id == 3 or ending_id == 5:
                 uu_c = ui_menu_input(2, -110, 26, 140)
                 if uu_c == 0:
                     ui_new_game()
@@ -750,7 +839,7 @@ def ui_draw_ending():
             draw_text_center(ui_end_lines[i], 0, ude_y, ude_s, 0xD8D4CC)
         ude_y -= FONT_LINE * ude_s
     if ude_t > 1 + len(ui_end_lines) * 0.6:
-        if ending_id == 3:
+        if ending_id == 3 or ending_id == 5:
             ui_draw_choice("Retry from 1:00 AM", 0, -110)
             ui_draw_choice("Quit to title", 1, -136)
         elif (ui_time * 2) % 2 < 1.4:
@@ -768,6 +857,11 @@ def ui_draw_choice(text, i, y):
 # ---------------------------------------------------------------- HUD
 
 def ui_draw_hud():
+    # round3 CUSTOMERS: full-screen checkout POV (customers.py) under the HUD, choice panel on it
+    if cust_pov_on == 1:
+        cust_draw_pov()
+    if ui_choice_on == 1:
+        ui_draw_choice_panel()
     # screen effects first, text on top
     if tiredness > 25:
         ui_draw_tired()
@@ -970,6 +1064,8 @@ def ui_draw_note():
         draw_text(ui_note_lines[i], -136, udn_y, 1, 0x2C2A38)
         udn_y -= 13
     draw_text_right("[Esc] close", 140, udn_top - udn_h + 14, 1, 0x8A8070)
+    if ui_insp_art1 > 0:
+        ui_draw_inspect_art()                          # STORY: inspect close-up
 
 
 def ui_draw_checkout():
@@ -991,3 +1087,49 @@ def ui_draw_checkout():
     pen_up()
     draw_text("TOTAL", 112, uidrch_y - 8, 1, 0x4CC070)
     draw_text_right(ui_co_total, 226, uidrch_y - 6, 2, 0xB8FFC8)
+
+
+# ---------------------------------------------------------------- round3 CUSTOMERS (additive)
+
+def cust_draw_pov():
+    """Fallback stub: customers.py (imported later) defines the real checkout POV drawing."""
+    pass
+
+
+def ui_show_choice(title, opt_e, opt_q, opt_r):
+    """Pen-drawn dialogue choice panel: [1/E] opt_e, [2/Q] opt_q, [3/R] opt_r ("" = no third option).
+    The caller reads the keys (customers.py: cust_input) and calls ui_hide_choice()."""
+    global ui_choice_on, ui_choice_title, ui_choice_e, ui_choice_q, ui_choice_r
+    ui_choice_title = title
+    ui_choice_e = opt_e
+    ui_choice_q = opt_q
+    ui_choice_r = opt_r
+    ui_choice_on = 1
+    sfx("ui_click")
+
+
+def ui_hide_choice():
+    global ui_choice_on
+    ui_choice_on = 0
+
+
+def ui_draw_choice_panel():
+    uchp_n = 3 if ui_choice_r != "" else 2
+    uchp_top = -8
+    uchp_bot = uchp_top - 30 - uchp_n * 24
+    ui_rect(-206, uchp_top + 2, 210, uchp_bot - 2, 0x0A0A0E)
+    ui_rect(-208, uchp_top, 208, uchp_bot, 0x24242C)
+    draw_text(ui_choice_title, -198, uchp_top - 8, 1, UI_AMBER)
+    uchp_y = uchp_top - 26
+    for i in range(uchp_n):
+        uchp_t = ui_choice_e
+        uchp_k = "1/E"
+        if i == 1:
+            uchp_t = ui_choice_q
+            uchp_k = "2/Q"
+        elif i == 2:
+            uchp_t = ui_choice_r
+            uchp_k = "3/R"
+        ui_keycap(uchp_k, -198, uchp_y, 1)
+        draw_text(uchp_t, -168, uchp_y - 1, 1, UI_WHITE)
+        uchp_y -= 24

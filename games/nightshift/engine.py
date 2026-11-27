@@ -53,6 +53,17 @@ def stroke(sx, y0, y1, color):
     pen_up()
 
 
+def hdash(sx, y, h, color):
+    """A flat dash h px thick across one column at y (thin lines without pen-wide round dots)."""
+    pen_set_color(color)
+    pen_set_size(h)
+    go_to_xy(sx - eng_cap + h * 0.5, y)
+    pen_down()
+    set_x(sx + eng_cap - h * 0.5)
+    pen_up()
+    pen_set_size(eng_pen)
+
+
 def fill_band(y0, y1, color):
     h = y1 - y0
     pen_set_color(color)
@@ -66,8 +77,13 @@ def fill_band(y0, y1, color):
 def engine_init():
     global eng_vm, eng_frames, pick_obj, pick_dist, pick_cell, pick_x, pick_y, eng_state, eng_flick_t
     global eng_cols, eng_col_w, eng_pen, eng_cap, eng_cap2, sp_x, sp_y, sp_d, vm_kind, vm_fwd, vm_left, vm_up, vm_yaw, vm_pitch
-    global eng_tv, eng_lb
+    global eng_tv, eng_lb, eng_lit_key, map_version, flood_level, tele_count, tele_last
     eng_frames = 0
+    eng_lit_key = -1
+    map_version = 0
+    flood_level = 0
+    tele_count = 0
+    tele_last = -1
     eng_tv = 0
     eng_lb = 0
     pick_obj = -1
@@ -135,6 +151,34 @@ def engine_init():
     hit_f = []
     hit_l = []
     hit_u = []
+    # round 3: runtime map layer (map_set_cell & co.): geometry donor cell, light index, solidity
+    m_src = []
+    m_lc = []
+    m_lit = []
+    m_solid = []
+    m_wet = []
+    for c in range(NC):
+        m_src.append(c)
+        m_lc.append(c)
+        m_lit.append(c)
+        m_solid.append(SOLID[c])
+        m_wet.append(0)
+    m_touched = []
+    zone_power = [1] * N_ZONES
+    win_state = [0] * N_WIN
+    shelf_dx = [0] * N_SHELF_RUNS
+    shelf_dy = [0] * N_SHELF_RUNS
+    tz_x0 = []
+    tz_y0 = []
+    tz_x1 = []
+    tz_y1 = []
+    tz_dx = []
+    tz_dy = []
+    tz_on = []
+    env_i = []
+    env_x = []
+    env_y = []
+    eng_vm = -1
     eng_vm = spawn_obj(0, 0, 0, 0)
     obj_k[eng_vm] = -1
     obj_hide[eng_vm] = 1
@@ -142,13 +186,17 @@ def engine_init():
         if ENVP_K[e] != K_CEIL_LIGHT:
             i = spawn_obj(ENVP_K[e], ENVP_X[e], ENVP_Y[e], ENVP_YAW[e])
             obj_z[i] = ENVP_Z[e]
+            obj_pose[i] = ENVP_POSE[e]
+            env_i.append(i)
+            env_x.append(ENVP_X[e])
+            env_y.append(ENVP_Y[e])
 
 
 # --- objects & decals (DESIGN.md section 5) ---------------------------------------------
 
 def spawn_obj(kind, x, y, yaw):
     for i in range(len(obj_k)):
-        if obj_k[i] == -1:
+        if obj_k[i] == -1 and i != eng_vm:          # the viewmodel slot stays reserved
             obj_k[i] = kind
             obj_x[i] = x
             obj_y[i] = y
@@ -222,6 +270,243 @@ def set_door(door_id, is_open):
     door_open[door_id] = is_open
 
 
+# --- round 3: runtime map mutation (ANOMALY), zones, windows, flooding (DESIGN.md section 6) ----
+# The map tables stay compile-time constants. A mutated cell borrows its geometry, faces and
+# floor from a donor cell (m_src) and keeps the light of its own location (m_lc, or an open
+# neighbour when a wall is opened); m_lit[c] = light state * NC + light cell (LF/LW/LC index).
+
+def map_light_cell(c):
+    s = eng_state
+    if s < 2:
+        if zone_power[ZONE_T[TYPE[c]]] == 0:
+            s = 2
+    m_lit[c] = s * NC + m_lc[c]
+
+
+def map_rebuild_light():
+    """All of m_lit for the current light state and breaker zones (on change only)."""
+    if zone_power[0] + zone_power[1] + zone_power[2] + zone_power[3] == N_ZONES:
+        base = eng_state * NC
+        for c in range(NC):
+            m_lit[c] = base + m_lc[c]
+    else:
+        for c in range(NC):
+            map_light_cell(c)
+
+
+def map_put(c, g, lc):
+    """Cell c now looks and collides like cell g; lit like cell lc."""
+    global map_version
+    m_src[c] = g
+    m_lc[c] = lc
+    m_solid[c] = SOLID[g]
+    map_light_cell(c)
+    if g != c or lc != c:
+        if not (c in m_touched):
+            m_touched.append(c)
+    map_version += 1
+
+
+def map_open_neighbor(c):
+    """An orthogonal neighbour of c that is not a full wall (for lighting), else c."""
+    for k in range(4):
+        n = c + (1 if k == 0 else -1 if k == 1 else MAP_W if k == 2 else -MAP_W)
+        if n >= 0 and n < NC:
+            if LO[n] < HI[n]:
+                return n
+    return c
+
+
+def map_set_cell(cx, cy, ty):
+    """Turn map cell (cx, cy) into cell type ty (a LEGEND index: TY_INT_WALL, TY_SHELF, ... or
+    LEGEND.index("w") which the compiler folds). Faces/floor come from the nearest cell of that
+    type, light from the location. Doors: the nearest door cell's door (shares its open state)."""
+    if cx < 0 or cy < 0 or cx >= MAP_W or cy >= MAP_H:
+        return
+    c = cy * MAP_W + cx
+    if TYPE[c] == ty:
+        map_put(c, c, c)
+        return
+    g = TYPE_FIRST[ty]
+    for r in range(12, 0, -1):
+        for e in range(4):
+            n = c + (r if e == 0 else -r if e == 1 else r * MAP_W if e == 2 else -r * MAP_W)
+            if n >= 0 and n < NC:
+                if TYPE[n] == ty and abs(n % MAP_W - cx) <= 12:
+                    g = n
+    lc = c
+    if LO[c] >= HI[c] and LO[g] < HI[g]:
+        lc = map_open_neighbor(c)
+    map_put(c, g, lc)
+
+
+def map_restore_cell(cx, cy):
+    if cx < 0 or cy < 0 or cx >= MAP_W or cy >= MAP_H:
+        return
+    map_put(cy * MAP_W + cx, cy * MAP_W + cx, cy * MAP_W + cx)
+
+
+def map_restore_all():
+    """Undo every map_set_cell and shelf_shift."""
+    global map_version
+    for r in range(N_SHELF_RUNS):
+        if shelf_dx[r] != 0 or shelf_dy[r] != 0:
+            shelf_undo(r)
+    for k in range(len(m_touched)):
+        c = m_touched[k]
+        m_src[c] = c
+        m_lc[c] = c
+        m_solid[c] = SOLID[c]
+        map_light_cell(c)
+    m_touched.clear()
+    map_version += 1
+
+
+def map_snapshot():
+    """New game: the original map, windows intact, no water, no teleports, all breakers on."""
+    map_restore_all()
+    for w in range(N_WIN):
+        win_state[w] = 0
+    flood_set(0)
+    teleport_clear()
+    for z in range(N_ZONES):
+        zone_power[z] = 1
+
+
+def map_type(c):
+    """Runtime cell type of map cell c (TYPE is the original map)."""
+    return TYPE[m_src[c]]
+
+
+def map_lo(c):
+    """Runtime solid-top height of map cell c (LO is the original map)."""
+    return LO[m_src[c]]
+
+
+def shelf_env_move(r, dx, dy):
+    x0 = SHELF_X0[r] * CELL - 0.35
+    x1 = (SHELF_X1[r] + 1) * CELL + 0.35
+    y0 = SHELF_Y0[r] * CELL - 0.35
+    y1 = (SHELF_Y1[r] + 1) * CELL + 0.35
+    for e in range(len(env_i)):
+        if env_x[e] >= x0 and env_x[e] <= x1 and env_y[e] >= y0 and env_y[e] <= y1:
+            obj_x[env_i[e]] = env_x[e] + dx * CELL
+            obj_y[env_i[e]] = env_y[e] + dy * CELL
+
+
+def shelf_undo(r):
+    dx = shelf_dx[r]
+    dy = shelf_dy[r]
+    for cy in range(SHELF_Y0[r], SHELF_Y1[r] + 1):
+        for cx in range(SHELF_X0[r], SHELF_X1[r] + 1):
+            map_restore_cell(cx, cy)
+            map_restore_cell(cx + dx, cy + dy)
+    shelf_env_move(r, 0, 0)
+    shelf_dx[r] = 0
+    shelf_dy[r] = 0
+
+
+def shelf_shift(r, dx, dy):
+    """Slide shelf run r (SHELF_X0.. in world.py: 0-2 aisles, 3-4 stock shelving, 5 pallet) by
+    (dx, dy) cells; shelf_shift(r, 0, 0) puts it back. Walls are never overwritten; doors are
+    (a shelf in front of the stock-room door blocks it). Decor standing on the run moves along."""
+    if shelf_dx[r] != 0 or shelf_dy[r] != 0:
+        shelf_undo(r)
+    if dx == 0 and dy == 0:
+        return
+    x0 = SHELF_X0[r]
+    y0 = SHELF_Y0[r]
+    x1 = SHELF_X1[r]
+    y1 = SHELF_Y1[r]
+    # vacated cells: floor borrowed from the open row just north of the run (all runs have one)
+    for cy in range(y0, y1 + 1):
+        for cx in range(x0, x1 + 1):
+            map_put(cy * MAP_W + cx, (y0 - 1) * MAP_W + cx, cy * MAP_W + cx)
+    for cy in range(y0, y1 + 1):
+        for cx in range(x0, x1 + 1):
+            x = cx + dx
+            y = cy + dy
+            if x >= 0 and y >= 0 and x < MAP_W and y < MAP_H:
+                d = y * MAP_W + x
+                if LO[d] < HI[d]:
+                    map_put(d, cy * MAP_W + cx, d)
+    shelf_env_move(r, dx, dy)
+    shelf_dx[r] = dx
+    shelf_dy[r] = dy
+
+
+def teleport_zone(x0, y0, x1, y1, dx, dy):
+    """Loop hallway: while enabled, a player whose position enters the rectangle x0..x1, y0..y1 (m)
+    is moved by (dx, dy) m in the same frame (no visible pop if both places look alike). The
+    destination must lie outside the rectangle. Returns the zone id (enabled)."""
+    tz_x0.append(min(x0, x1))
+    tz_y0.append(min(y0, y1))
+    tz_x1.append(max(x0, x1))
+    tz_y1.append(max(y0, y1))
+    tz_dx.append(dx)
+    tz_dy.append(dy)
+    tz_on.append(1)
+    return len(tz_on) - 1
+
+
+def teleport_set(z, on):
+    if z >= 0 and z < len(tz_on):
+        tz_on[z] = on
+
+
+def teleport_clear():
+    tz_x0.clear()
+    tz_y0.clear()
+    tz_x1.clear()
+    tz_y1.clear()
+    tz_dx.clear()
+    tz_dy.clear()
+    tz_on.clear()
+
+
+def zone_set_power(z, on):
+    """Breaker zone z (0 sales floor, 1 back room, 2 office + restroom, 3 canopy/outside) on/off."""
+    zone_power[z] = on
+
+
+def window_set_state(w, state):
+    """Front window pane w (0..N_WIN-1, = cx // 2 on row WIN_ROW) or any map cell index of it:
+    0 intact, 1 smashed (hole, rain gets in), 2 boarded (plywood)."""
+    if w >= N_WIN:
+        w = (w % MAP_W) // 2
+    if w >= 0 and w < N_WIN:
+        win_state[w] = state
+
+
+def flood_set(level):
+    """Back-room water 0..100 (0 dry, 100 the whole stock room), spreading from the back exit."""
+    global flood_level
+    flood_level = max(0, min(100, level))
+    n = math.floor(flood_level / 100 * N_FLOOD + 0.5)
+    for k in range(N_FLOOD):
+        m_wet[FLOOD_CELLS[k]] = 1 if k < n else 0
+
+
+def flood_at(x, y):
+    """1 if the floor at (x, y) m is under water."""
+    cx = math.floor(x / CELL)
+    cy = math.floor(y / CELL)
+    if cx < 0 or cy < 0 or cx >= MAP_W or cy >= MAP_H:
+        return 0
+    return m_wet[cy * MAP_W + cx]
+
+
+def out_light(x, y):
+    """Light level (palette index) outside the map grid (road, verges): coarse baked grid."""
+    s = eng_state
+    if s < 2:
+        if zone_power[3] == 0:
+            s = 2
+    gx = max(0, min(OUT_GW - 1, math.floor((x - OUT_GX0) / OUT_GS)))
+    gy = max(0, min(OUT_GH - 1, math.floor((y - OUT_GY0) / OUT_GS)))
+    return OUTL[s * OUT_GW * OUT_GH + gy * OUT_GW + gx]
+
+
 def screen_point(x, y, z):
     """Project a world point: sets sp_x, sp_y, sp_d (sp_d <= 0 means behind the camera)."""
     global sp_x, sp_y, sp_d
@@ -238,9 +523,9 @@ def screen_point(x, y, z):
 
 def cell_blocked(cell):
     """1 if the cell can't be walked through (solid map cell or a closed door)."""
-    if SOLID[cell] == 1:
+    if m_solid[cell] == 1:
         return 1
-    d = DOOR_ID[cell]
+    d = DOOR_ID[m_src[cell]]
     if d >= 0:
         if door_open[d] == 0:
             return 1
@@ -349,7 +634,14 @@ def pick_center(reach):
     else:
         sty = 1
         sdy = (my + 1 - gy) * ddy
+    if mx < 0 or my < 0 or mx >= MAP_W or my >= MAP_H:
+        if pick_obj >= 0:
+            pick_dist = best
+            pick_x = cam_x + rdx * best
+            pick_y = cam_y + rdy * best
+        return
     cell = my * MAP_W + mx
+    g = m_src[cell]
     t0 = 0
     hit_t = -1
     for s in range(40):
@@ -358,14 +650,14 @@ def pick_center(reach):
         else:
             t1 = sdy * CELL
         # floor / ceiling inside the current cell between t0 and t1
-        zf = LO[cell]
+        zf = LO[g]
         if slope < 0:
             tf = (zf - cam_z) / slope
             if tf >= t0 and tf <= t1:
                 hit_t = tf
                 break
-        elif slope > 0 and SKY[cell] == 0:
-            tf = (HI[cell] - cam_z) / slope
+        elif slope > 0 and SKY[g] == 0:
+            tf = (HI[g] - cam_z) / slope
             if tf >= t0 and tf <= t1:
                 hit_t = tf
                 break
@@ -380,13 +672,14 @@ def pick_center(reach):
         if mx < 0 or my < 0 or mx >= MAP_W or my >= MAP_H:
             break
         cell = my * MAP_W + mx
+        g = m_src[cell]
         z = cam_z + slope * t1
-        lo = LO[cell]
-        d = DOOR_ID[cell]
+        lo = LO[g]
+        d = DOOR_ID[g]
         if d >= 0:
             if door_open[d] == 0:
-                lo = HI[cell]
-        if z < lo or z > HI[cell]:
+                lo = HI[g]
+        if z < lo or z > HI[g]:
             hit_t = t1
             break
         t0 = t1
@@ -461,7 +754,6 @@ def cast_column(col):
     sx = -240 + (col + 0.5) * eng_col_w
     fsx = fl_col[col]
     flash = flashlight_on
-    lb = eng_lb
     tv = eng_tv
     gx = cam_x / CELL
     gy = cam_y / CELL
@@ -482,11 +774,14 @@ def cast_column(col):
         step_y = 1
         sdy = (my + 1 - gy) * ddy
     cell = my * MAP_W + mx
+    g = m_src[cell]
     cur_cell = cell
-    cur_lo = LO[cell]
-    cur_hi = HI[cell]
-    cur_sky = SKY[cell]
-    cur_t = TYPE[cell]
+    cur_g = g
+    cur_lc = m_lit[cell]
+    cur_lo = LO[g]
+    cur_hi = HI[g]
+    cur_sky = SKY[g]
+    cur_t = TYPE[g]
     cmx = mx
     cmy = my
     pdn = 0
@@ -503,6 +798,8 @@ def cast_column(col):
     gl_c = 0
     gl_frame = 0
     gl_s = 1
+    gl_hole = 0
+    gl_hu = 0
     goff = 0
     gl_d[col] = FAR
     gd_t[col] = -1
@@ -526,14 +823,26 @@ def cast_column(col):
         # floor (top of the low part) of the cell we are leaving
         yf = horizon + (cur_lo - cam_z) * scale
         if yf > ybot:
-            L = GLASSL[goff + LF[lb + cur_cell]]
+            L = GLASSL[goff + LF[cur_lc]]
             if flash == 1:
                 L = BOOST[L * NF + flash_level(fsx, (yf + ybot) / 2, dn)]
             fb = L * N_FM
-            if dn < SUB_D and cur_lo < 0.5:
+            if m_wet[cur_cell] == 1:
+                # standing water: dark, mirrors the ceiling light above it (bulbs glint)
+                if flash == 1:
+                    c = WATER_C[L * 2 + (1 if dn > WATER_FAR else 0)]
+                else:
+                    c = WATER_C[GLASSL[goff + LC[cur_lc]] * 2 + (1 if dn > WATER_FAR else 0)]
+                if c != run_c:
+                    if run_c != -1 and ybot > run_y:
+                        stroke(sx, run_y, ybot, run_c)
+                    run_c = c
+                    run_y = ybot
+                ybot = min(yf, ytop)
+            elif dn < SUB_D and cur_lo < 0.5:
                 # near floor: the cell's four 0.3 m quadrants, split where the ray
                 # crosses the cell's middle lines
-                qb = cur_cell * 4
+                qb = cur_g * 4
                 xm = (cmx + 0.5) * CELL
                 ym = (cmy + 0.5) * CELL
                 q = (1 if cam_x + rdx * pdn > xm else 0) + (2 if cam_y + rdy * pdn > ym else 0)
@@ -587,7 +896,7 @@ def cast_column(col):
                             ybot = min(yf, ytop)
             else:
                 if dn < CHECK_D:
-                    c = FLOOR_C[fb + FMC[cur_cell]]
+                    c = FLOOR_C[fb + FMC[cur_g]]
                 else:
                     c = FLOOR_C[fb + FMT[cur_t]]
                 if c != run_c:
@@ -600,13 +909,13 @@ def cast_column(col):
         if cur_sky == 0:
             yc = horizon + (cur_hi - cam_z) * scale
             if yc < ytop:
-                L = GLASSL[goff + LC[lb + cur_cell]]
+                L = GLASSL[goff + LC[cur_lc]]
                 if flash == 1:
                     L = BOOST[L * NF + flash_level(fsx, (yc + ytop) / 2, dn)]
                 if dn < CHECK_D:
-                    c = CEIL_C[L * N_CM + CM[cur_cell]]
+                    c = CEIL_C[L * N_CM + CM[cur_lc % NC]]
                 else:
-                    c = CEIL_C[L * N_CM + CMF[cur_cell]]
+                    c = CEIL_C[L * N_CM + CMF[cur_lc % NC]]
                 if c != top_c:
                     if top_c != -1 and top_y > ytop:
                         stroke(sx, ytop, top_y, top_c)
@@ -619,18 +928,23 @@ def cast_column(col):
             exited = 1
             break
         cell = my * MAP_W + mx
-        t = TYPE[cell]
-        lo = LO[cell]
-        hi = HI[cell]
+        g = m_src[cell]
+        t = TYPE[g]
+        lo = LO[g]
+        hi = HI[g]
         door = -1
+        ply = 0
         if t >= TY_DOOR_FRONT and t <= TY_DOOR_EXIT:
-            dd = DOOR_ID[cell]
+            dd = DOOR_ID[g]
             if door_open[dd] == 0:
                 door = DOOR_KIND[dd]
                 if door > 0:
                     lo = hi
+        elif t == TY_WINDOW:
+            if win_state[mx // 2] == 2:
+                ply = 1
         # light of the faces we see: the cell in front of them (the one we leave)
-        L = GLASSL[goff + LW[lb + cur_cell]]
+        L = GLASSL[goff + LW[cur_lc]]
         if xside == 1:
             along = cam_y + dn * rdy
             side = 0 if step_x < 0 else 1
@@ -640,22 +954,22 @@ def cast_column(col):
             side = 2 if step_y < 0 else 3
         # wall mapping of this face (world.py FACE_*): world-aligned 1 m tiles with a
         # per-meter variant, or stretched over a run (decor, doors), or the logo sequence
-        fi = cell * 4 + side
-        g = FACE_G[fi]
+        fi = g * 4 + side
+        fg = FACE_G[fi]
         tile = -1
         u = 0
-        if g >= 0 and dn <= TEX_D:
+        if fg >= 0 and dn <= TEX_D:
             rr = FACE_R[fi]
             if rr < 0:
-                tile = TV4[tv + g * 4 + (math.floor(along) * 7 + (mx if xside == 1 else my) * 13) % 4]
+                tile = TV4[tv + fg * 4 + (math.floor(along) * 7 + (mx if xside == 1 else my) * 13) % 4]
                 u = math.floor((along - math.floor(along)) * TEX)
             elif RUN_US[rr] > 0:
                 e = (along - RUN_U0[rr]) * RUN_US[rr]
-                tile = TV4[tv + g * 4]
+                tile = TV4[tv + fg * 4]
                 u = math.floor((e - math.floor(e)) * TEX)
             else:
                 e = (RUN_U0[rr] - along) * -RUN_US[rr]
-                tile = TV4[tv + g * 4] + max(0, min(4, math.floor(e)))
+                tile = TV4[tv + fg * 4] + max(0, min(4, math.floor(e)))
                 u = TEX - 1 - math.floor((e - math.floor(e)) * TEX)
             if side == 0 or side == 3:
                 u = TEX - 1 - u
@@ -684,10 +998,30 @@ def cast_column(col):
                     occ_b[ob + on] = ybot
                     occ_t[ob + on] = ytop
                     on += 1
-        nsky = SKY[cell]
+        if ply == 1:
+            # boarded window: two plywood sheets from the sill to the header
+            yp = min(horizon + (hi - cam_z) * scale, ytop)
+            if yp > ybot:
+                if run_c != -1 and ybot > run_y:
+                    stroke(sx, run_y, ybot, run_c)
+                run_c = -1
+                e = along / (CELL * 2)
+                u = math.floor((e - math.floor(e)) * 32)
+                if u == 0 or u == 15 or u == 31:
+                    stroke(sx, ybot, yp, PLY_SEAM)
+                else:
+                    stroke(sx, ybot, yp, PLY_C[L * 2 + PLY_SH[u]])
+                ybot = yp
+                run_y = yp
+                if on < MAX_OCC:
+                    occ_d[ob + on] = dn
+                    occ_b[ob + on] = ybot
+                    occ_t[ob + on] = ytop
+                    on += 1
+        nsky = SKY[g]
         if cur_sky == 1 and nsky == 0:
             # from open sky into a roofed cell: nothing above its roof line is visible
-            yr = horizon + (ROOF[cell] - cam_z) * scale
+            yr = horizon + (ROOF[g] - cam_z) * scale
             if yr < ytop:
                 if top_c != -1 and top_y > ytop:
                     stroke(sx, ytop, top_y, top_c)
@@ -695,7 +1029,7 @@ def cast_column(col):
                 ytop = max(yr, ybot)
                 top_y = ytop
         # hanging face: the next cell's header, from its bottom up to the top buffer
-        if nsky == 0 and hi < (cur_hi if cur_sky == 0 else ROOF[cell]):
+        if nsky == 0 and hi < (cur_hi if cur_sky == 0 else ROOF[g]):
             yh = max(horizon + (hi - cam_z) * scale, ybot)
             if yh < ytop:
                 if top_c != -1 and top_y > ytop:
@@ -726,13 +1060,19 @@ def cast_column(col):
                 gl_frame = 0
                 fr = along / (CELL * 2) - math.floor(along / (CELL * 2))
                 if door == 0:
-                    fr = (along / CELL - DOOR_U0[cell]) / 2
+                    fr = (along / CELL - DOOR_U0[g]) / 2
                     fr = fr - math.floor(fr)
+                elif win_state[mx // 2] == 1:
+                    gl_hole = 1
+                    gl_hu = fr * 15
+                    goff = 0
                 if fr < 0.035 or fr > 0.965:
                     gl_frame = 1
+                elif gl_hole == 1:
+                    gl_frame = 0
                 elif dn < GL_TEX_D:
                     # signs / handprints on the glass: drawn after the objects (glass_pass)
-                    gt = GLASS_CT[cell]
+                    gt = GLASS_CT[g]
                     if gt >= 0:
                         if tv > 0:
                             gt = GL_A3[gt]
@@ -750,12 +1090,70 @@ def cast_column(col):
         cmx = mx
         cmy = my
         cur_cell = cell
+        cur_g = g
+        cur_lc = m_lit[cell]
         cur_lo = lo
         cur_hi = hi
         cur_sky = nsky
         cur_t = t
     if exited == 1 and ytop > ybot:
-        # beyond the lot: the pine treeline against the night sky
+        # beyond the grid: banded ground (Route 9, verge, ditch, fields: world.py OUT_*), lit by
+        # the coarse outdoor light grid, then the pine treeline and the far barn + silo
+        t = dn
+        oy = cam_y + rdy * t
+        b = 0
+        while b < N_OB - 1 and oy >= OUT_Y1[b]:
+            b += 1
+        for k in range(48):
+            if t < OUT_TMAX and ybot < ytop and ybot < horizon - 0.5:
+                te = t * 1.3 + 0.4
+                nb = b
+                if rdx > 0.0001:
+                    e = (LANE_X1 - cam_x) / rdx
+                    if e > t and e < te:
+                        te = e
+                if rdy < -0.0001:
+                    e = (OUT_Y0[b] - cam_y) / rdy
+                    if e < te:
+                        te = e
+                        nb = max(0, b - 1)
+                elif rdy > 0.0001:
+                    e = (OUT_Y1[b] - cam_y) / rdy
+                    if e < te:
+                        te = e
+                        nb = min(N_OB - 1, b + 1)
+                ys = horizon - cam_z * PROJ / te
+                if ys > ybot:
+                    e = (t + te) * 0.5
+                    L = GLASSL[goff + out_light(cam_x + rdx * e, cam_y + rdy * e)]
+                    if flash == 1:
+                        L = BOOST[L * NF + flash_level(fsx, (ys + ybot) / 2, e)]
+                    c = OUT_M[b]
+                    if b > N_OB - 4:
+                        e = cam_x + rdx * (t + te) * 0.5
+                        if e > LANE_X0 and e < LANE_X1 and cam_y + rdy * (t + te) * 0.5 < LANE_Y1:
+                            c = 0
+                    c = OUT_C[L * N_OM + c]
+                    if ys - ybot < eng_cap2 and (OUT_M[b] == 1 or OUT_M[b] == 2):
+                        # lane line thinner than the pen: a flat dash across the column (a round
+                        # dot would be pen-wide and the line would turn into a row of beads)
+                        if run_c != -1 and ybot > run_y:
+                            stroke(sx, run_y, ybot, run_c)
+                        e = min(ys, ytop)
+                        if e - ybot > 0.35:
+                            hdash(sx, (ybot + e) * 0.5, e - ybot, c)
+                        run_c = -1
+                        ybot = e
+                        run_y = e
+                    else:
+                        if c != run_c:
+                            if run_c != -1 and ybot > run_y:
+                                stroke(sx, run_y, ybot, run_c)
+                            run_c = c
+                            run_y = ybot
+                        ybot = min(ys, ytop)
+                t = max(te, t + 0.01)
+                b = nb
         a = math.floor(atan2d(rdy, rdx) * 2 + 720) % 720
         yt = min(ytop, horizon + (TREELINE[a] - cam_z) * PROJ / TREE_DIST)
         if yt > ybot:
@@ -763,15 +1161,46 @@ def cast_column(col):
                 stroke(sx, run_y, ybot, run_c)
             run_c = -1
             stroke(sx, max(ybot, horizon - 2), yt, TREE_C)
+        if rdy < -0.0001:
+            e = (SIL_Y - cam_y) / rdy
+            k = math.floor((cam_x + rdx * e - SIL_X0) / SIL_STEP)
+            if k >= 0 and k < N_SIL:
+                if SIL_H[k] > 0:
+                    yt = min(ytop, horizon + (SIL_H[k] - cam_z) * PROJ / e)
+                    ys = max(ybot, horizon - 2)
+                    if yt > ys:
+                        if run_c != -1 and ybot > run_y:
+                            stroke(sx, run_y, ybot, run_c)
+                        run_c = -1
+                        stroke(sx, ys, yt, SIL_C)
+                        if k >= SIL_WK0 and k <= SIL_WK1:
+                            ya = max(ys, horizon + (SIL_WZ0 - cam_z) * PROJ / e)
+                            yb = min(yt, horizon + (SIL_WZ1 - cam_z) * PROJ / e)
+                            if yb > ya:
+                                stroke(sx, ya, yb, SIL_WIN_C)
     if run_c != -1 and ybot > run_y:
         stroke(sx, run_y, ybot, run_c)
     if top_c != -1 and top_y > ytop:
         stroke(sx, ytop, top_y, top_c)
     occ_n[col] = on
     if gl_c != 0:
-        fc = WALL_C[LW[lb + cur_cell] * N_WM + WM_FRAME]
+        fc = WALL_C[LW[cur_lc] * N_WM + WM_FRAME]
         if gl_frame == 1:
             stroke(sx, gl_y0, gl_y1, fc)
+        elif gl_hole == 1:
+            # smashed pane: the jagged edge of the hole, opaque (translucent strokes would overlap
+            # between columns and show beads); each column draws the outline's span over its width
+            e = gl_hu - math.floor(gl_hu)
+            k = min(14, math.floor(gl_hu))
+            ya = horizon + (SH_LO[k] + (SH_LO[k + 1] - SH_LO[k]) * e - cam_z) * gl_s
+            yb = horizon + (SH_HI[k] + (SH_HI[k + 1] - SH_HI[k]) * e - cam_z) * gl_s
+            w = 15 * eng_col_w / (CELL * 2) * 0.5
+            da = max(1.2, min(30, abs(SH_LO[k + 1] - SH_LO[k]) * w))
+            db = max(1.2, min(30, abs(SH_HI[k + 1] - SH_HI[k]) * w))
+            if ya > gl_y0 and ya < gl_y1:
+                stroke(sx, max(gl_y0, ya - da), min(gl_y1, ya + da), SHARD_C)
+            if yb > gl_y0 and yb < gl_y1:
+                stroke(sx, max(gl_y0, yb - db), min(gl_y1, yb + db), SHARD_C)
         else:
             if gl_c == GLASS_DOOR_TINT:
                 # door rails: kick rail and push bar
@@ -835,8 +1264,12 @@ def draw_decals():
                                     xb = -240 + c * eng_col_w
                                     c = eng_cols
                                 c += 1
-                            cell = math.floor(dec_y[i] / CELL) * MAP_W + math.floor(dec_x[i] / CELL)
-                            L = LF[eng_lb + cell]
+                            cell = -1
+                            if dec_x[i] >= 0 and dec_y[i] >= 0 and dec_x[i] < MAP_W * CELL and dec_y[i] < MAP_H * CELL:
+                                cell = math.floor(dec_y[i] / CELL) * MAP_W + math.floor(dec_x[i] / CELL)
+                                L = LF[m_lit[cell]]
+                            else:
+                                L = out_light(dec_x[i], dec_y[i])
                             if flashlight_on == 1:
                                 L = BOOST[L * NF + flash_level((sp_x / 240) * (sp_x / 240), sp_y, sp_d)]
                             if dec_k[i] >= 0 and dec_r[i] >= DEC_TEX_R:
@@ -867,7 +1300,10 @@ def draw_decal_tex(i, xa, xb, L, cell):
     column's open window, alpha-blended by hand over the floor color (opaque pen)."""
     r = dec_r[i]
     lat = sp_x * sp_d / PROJ
-    fc = FLOOR_C[L * N_FM + FMC[cell]]
+    if cell >= 0:
+        fc = FLOOR_C[L * N_FM + FMC[m_src[cell]]]
+    else:
+        fc = OUT_C[L * N_OM]
     fr = (fc // 65536) % 256
     fg = (fc // 256) % 256
     fb = fc % 256
@@ -1022,14 +1458,16 @@ def draw_object(i, dd, hz, clip):
     base_z = obj_z[i] - cam_z
     swing = obj_anim[i]
     pose1 = 1 if obj_pose[i] == 1 else 2
+    pose2 = obj_pose[i] + 10
+    face_tx = FACE_TEX[min(7, max(0, obj_pose[i]))]
     first = MODEL_FIRST[kind]
     count = MODEL_COUNT[kind] if dd < LOD_DIST else MODEL_COUNT_FAR[kind]
     textured = 1 if dd < TEX_DIST * 2.5 else 0
     eye = -base_z
-    cell = math.floor(obj_y[i] / CELL) * MAP_W + math.floor(obj_x[i] / CELL)
-    if cell < 0 or cell >= NC:
-        cell = 0
-    L = LW[eng_lb + cell]
+    if obj_x[i] >= 0 and obj_y[i] >= 0 and obj_x[i] < MAP_W * CELL and obj_y[i] < MAP_H * CELL:
+        L = LW[m_lit[math.floor(obj_y[i] / CELL) * MAP_W + math.floor(obj_x[i] / CELL)]]
+    else:
+        L = out_light(obj_x[i], obj_y[i])
     if flashlight_on == 1:
         sxc = PROJ * lat / max(0.3, dd) / 240
         L = BOOST[L * NF + flash_level(sxc * sxc, hz + (base_z + MODEL_TOP[kind] * 0.5) * PROJ / max(0.3, dd), dd)]
@@ -1054,7 +1492,7 @@ def draw_object(i, dd, hz, clip):
             hit_l.clear()
             hit_u.clear()
             for b in range(first, first + count):
-                if MP_POSE[b] == 0 or MP_POSE[b] == pose1:
+                if MP_POSE[b] == 0 or MP_POSE[b] == pose1 or MP_POSE[b] == pose2:
                     qx = ox - (MP_CX[b] + swing * MP_SWING[b])
                     qy = oy - MP_CY[b]
                     dx = dx0
@@ -1180,7 +1618,7 @@ def draw_object(i, dd, hz, clip):
                         gf_hi[col] = min(ct, y1 + 2)
                 if y1 > cb and y0 < ct:
                     if u >= 0 and y1 - y0 > 12:
-                        tb = MP_TEX[b] * 256 + u
+                        tb = (face_tx if (MP_FACE[b] == 1 and face_tx >= 0) else MP_TEX[b]) * 256 + u
                         dz = (y1 - y0) / 16
                         st = 1 if y1 - y0 > 28 else 2
                         run_c = -1
@@ -1243,6 +1681,12 @@ def draw_rain():
         nr = 60
     elif TYPE[cell] == TY_CANOPY or TYPE[cell] == 4:
         nr = 22
+    elif cam_y < (WIN_ROW + 5) * CELL:
+        # a smashed front window lets the rain in near it
+        w = math.floor(cam_x / (CELL * 2))
+        for k in range(max(0, w - 2), min(N_WIN, w + 3)):
+            if win_state[k] == 1:
+                nr = 14
     if nr == 0:
         return
     pen_set_size(1.2)
@@ -1258,7 +1702,7 @@ def draw_rain():
 
 
 def update_light_state():
-    global eng_state, eng_flick_t, eng_lb
+    global eng_state, eng_flick_t, eng_lb, eng_lit_key
     if light_level == 1:
         eng_flick_t -= dt
         if eng_flick_t <= 0:
@@ -1275,6 +1719,10 @@ def update_light_state():
     else:
         eng_state = 0
     eng_lb = eng_state * NC
+    key = eng_state * 16 + zone_power[0] + zone_power[1] * 2 + zone_power[2] * 4 + zone_power[3] * 8
+    if key != eng_lit_key:
+        eng_lit_key = key
+        map_rebuild_light()
 
 
 def render_world():

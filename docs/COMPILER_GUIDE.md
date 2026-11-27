@@ -118,7 +118,42 @@ project (no blocks), shared on the stage. Nested data (lists of tuples) can be
 used by other constants at compile time but not at runtime.
 
 A list assigned once at the top of a sprite and never modified is also stored
-as data. `declare(score=0, names=["a"])` sets the stored value of variables
+as data.
+
+### Packed constant lists and the loading screen
+
+Big constant lists (textures, model tables, light bakes) can dominate
+project.json (Scratch's limit is 5 MB). The compiler can store them losslessly
+as compact strings (palette or offset codes in base 66, with run lengths) and
+emit a stage script that decodes them into the real lists at startup, about
+8 ms per frame, so the project keeps drawing while it loads. The decoded lists
+are identical to the unpacked ones (values and types).
+
+* `pack="auto"` (default): pack only when the whole project saves at least
+  64 KB, and only lists that save 2 KB each. Small programs are unchanged.
+* `pack="on"` / `pack="off"`: always / never. Choose with
+  `scratchpy build --pack on|off|auto`, or a pragma in the main file:
+  `# scratchpy: pack=on short-locals`.
+* Identical constant lists are stored once (merged), packing or not.
+* Stage variables `load_done` (0 while decoding, 1 when done) and
+  `load_progress` (0..1) report progress. Read them, never assign them:
+
+  ```python
+  @when_flag_clicked
+  def main():
+      while load_done == 0:
+          draw_loading_bar(load_progress)   # your pen code
+          wait(0)
+      ...
+  ```
+
+  When nothing is packed both start at 1. Sprites that never read `load_done`
+  get `wait until load_done = 1` at the top of their green-flag scripts if they
+  read a packed list. Decoding runs once per session (later green flags skip it).
+* `--short-locals` (or the pragma) names function locals `var` instead of
+  `func.var` (`var2`... on clashes): a smaller project.json, same behaviour.
+* `scratchpy stats game.py --size` shows where the bytes go (per list, opcode,
+  procedure); `dev/size_report.py` does the same for a .py/.sb3/project.json. `declare(score=0, names=["a"])` sets the stored value of variables
 and lists without generating blocks.
 
 ## Modules
@@ -136,6 +171,19 @@ the arguments joined by spaces. Menus (`go_to("mouse")`, `touching("edge")`,
 `key_pressed("space")`) take string literals; costume/backdrop/sound menus
 also accept expressions. `pen_set_color` takes `"#rrggbb"` or a number
 (`0xRRGGBB`, or `0xAARRGGBB` for transparency).
+
+Text to Speech (Scratch extension; it needs an internet connection when the
+project runs, and speaks only the first 128 characters of each call):
+
+```python
+set_voice("tenor")          # ALTO, TENOR, SQUEAK, GIANT, KITTEN (per sprite)
+set_language("en")          # en, ja, es, fr, de, ... or "english"; project-wide
+speak_and_wait("Pump four, twenty on four.")   # waits until the line is spoken
+speak(f"{n} dollars")       # same block (`speak [WORDS]` waits too)
+```
+
+The headless harness doesn't call the speech service: `scratchpy run` lists
+each spoken line and waits a fixed virtual time per character.
 
 ## Writing fast code
 

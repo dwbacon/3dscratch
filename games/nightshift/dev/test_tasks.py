@@ -11,6 +11,10 @@ and a PASS/FAIL line per job at the end. Real keys work too (--keys).
 """
 
 import math
+from ..traffic_stubs import *
+from ..anomaly_stubs import *
+from ..story_stubs import *
+from ..jobs_stubs import *
 from ..world import *
 from ..engine import *
 from ..player import *
@@ -18,8 +22,10 @@ from ..font import *
 from ..ui import *
 from ..audio import *
 from ..npc import *
+from ..customers import *
 from ..tasks import *
 from ..story import *
+from ..cctv import *
 
 
 # ---- stubs (main-file definitions replace the imported ones) ----
@@ -189,8 +195,9 @@ def do_step(n):
         press("d")
     elif n == 51:
         print("cctv cam_x=" + str(round(cam_x, 2)) + " cam_y=" + str(round(cam_y, 2)) + " " + prompt)
-        press("e")
+        press("q")          # ANOMALY's CCTV leaves on Q
     elif n == 52:
+        task_spawn_photo()          # the story's power cut normally puts it out
         stand_at_obj(task_photo_obj)
         press("e")
     elif n == 53:

@@ -331,3 +331,155 @@ In-engine check of the placements: `bin/scratchpy run games/nightshift/dev/test_
 * `render_world` reads `act`: act >= 3 swaps to the act-3 tile rows (handprints, DANNY door, mirror).
 * Measure frame cost with `dev/bench_game.py` (skips the menu, turns at five spots);
   `bench game.py` alone only measures the menu.
+
+
+## 8. Round 3 (kinds 99-199, `models_round3.py`)
+
+`ROUND3_MODELS[j]` is kind 99 + j; models.py pads after ENV2 so index == kind (N_KINDS = 200). Ids and
+one-line meanings live in `kinds3.py` (181-189, 99, 107, 112, 178, 196-199 were allocated by MODELS).
+Everything is **floor-anchored** (absolute height, obj_z = 0) unless its comment says otherwise.
+
+New exports (models.py): `MODEL_PICK_Z[k]` (middle height of the always-drawn parts, for crosshair
+picking: score `obj_z + MODEL_PICK_Z[k]`), `MP_FACE`, `FACE_TEX`, `FACE_BLANK/STRETCHED/RAY/GRIN`,
+`CAR_PAINTS` (VARIANT_RGB 32-36), `R3_VM_KINDS`, `POV_*_TILES` / `STORY_ITEM_TILES` (tile indexes for
+ui stamping), and `ENVP_POSE` (models_place.py).
+
+**Pose codes** (authoring `anim` field): 2 = only pose 1, 3 = only pose != 1, **10 + p = only pose p**
+(`MP_POSE` keeps the value; engine: `pose2 = obj_pose + 10`, part drawn if MP_POSE is 0, pose1 or pose2).
+
+| kind | poses |
+|---|---|
+| K_TOILET (46) | 0 clean, 1 dirty, 2 clogged (brown water at the rim + overflow), 3 pissed on (seat + puddle) |
+| K_ICE_CHEST (35) / K_MOP_SINK (39) | 1 = empty (OUT card) / 1 = dirty water |
+| 100 sink+mirror, 101 paper, 103 lotto, 105 roller, 106 pot, 109 bucket, 110 console, 111 cig rack, 168 TV | 1 = grimy / empty / empty / burnt / empty / empty / pumps off / empty / screen off |
+| 120-124, 179 cars | 1 = lights off (glow head/tail lamps hidden) |
+| 147 K_CUST_ITEM | 0 chips + soda, 2 beer, 3 energy drink + candy, 4 cigarettes |
+| 171 candles | 1 = candles out |
+| 180 hand truck | 1 = loaded |
+| 181 delivery box / 182 shelf label | 0-4 = SNACKS, DRINKS, CIGS, PAPER, CLEANING; box 5 = addressed to RAY |
+| 183 plywood | 0 = leaning + hammer, 1 = nailed over a window |
+| 184 staff photo | 0 1985 staff, 2 1996 plaque, 3 2001 staff + pale gap, 4 Danny (raincoat), 5 Danny at 18 |
+| 107 story card | 0 polaroid, 2 deputy's card, 3 coffee punch card, 4 memorial card, 5 race-car sticker (glass) |
+| 112 story paper | 0 witness poster, 2 hit-and-run flyer, 3 crayon drawing, 4 missing poster |
+| 185 corkboard | 0 store board, 2 office board (badge + mechanic's letter) |
+| 186 box | 0 Danny's things, 2 Marla's files box |
+| 198 K_STORY_MISC | 0 sheriff's letter on a desk, 2 Ray's old work jacket on a hook |
+| people 0, 21-24, 140-146 | 1 fallen (switch to K_BODY), **2 blank face, 3 stretched, 4 Ray's face, 5 grin** |
+
+**Wrong faces:** parts textured with a face tile (`FACE_TILES`) get `MP_FACE = 1`; the engine swaps
+their texture for `FACE_TEX[min(obj_pose, 7)]` when that is >= 0. No extra parts, no per-frame cost.
+
+**Viewmodels** 190 spray, 191 rag, 192 plunger, 193 scratch card (JOBS pen-draws the scratching), 194 broom,
+195 CCTV tablet, 196 plywood sheet, 197 hammer (same camera-space authoring as 60-68, already converted).
+
+**Textures added** (model_tex.png, 81 -> 162 tiles): faces (Karen, trucker, kid, old, drunk, blank,
+stretched, grin, shadow), clothes (flannel, cardigan, scrubs), jobs (scratch card + scratched, lotto
+case + empty, cigarettes + empty, pump console + off, hot dog sign, clocks 2:14 / normal, graffiti,
+mirror grime, wet handprint, oak door, LOST/FOUND, ID card, OUT card, spray label, cart wire), road
+(SPEED 45, route arrow, truck side, roll door), delivery labels (5 categories, RAY box, Danny box,
+files box), story (1985 / 2001 staff, Danny kid / teen, hit-and-run, employee of the month, birthday
+card, badge, 2:14 receipt, witness poster, logbook, letter, height marks, polaroid, deputy's card,
+punch card, memorial card, sticker, name patch, plywood) and checkout POV art (scanner, soda, chips,
+candy, beer, energy drink, REDS / GOLDS / MENTHOL / SAVER packs, ///, coins).
+
+**Road floor tiles** (floors.png, art.py): F_ROAD 22, F_ROAD_CENTER 23, F_ROAD_EDGE_N 24,
+F_ROAD_EDGE_S 25, F_VERGE 26, F_DITCH 27 (N_FLOOR_TILES 28; flat-path colors in F_BASE/LINE_RGB,
+line bands in F_ROAD_LINE_ROWS). Piss puddles: reuse D_WATER tinted yellow (dec_rgb).
+
+**Placements** (models_place.py `_PL_R3`, positions = STORY's inspect spots where given): counter
+(scanner, pump console, lotto case at the east end, receipts, deputy's card, cig display), roller on
+the counter's west leg, coffee pot + punch card, staff photos E wall, flyer in the front window,
+memorial card on the sill, sticker on the cooler, community board W wall, restroom paper + spray,
+back room (witness poster, Danny's box on the shelf at 0.85 m, height marks, plywood, 5 shelf
+labels), office (corkboard, drawer + birthday card, logbook, drawing, files box, Lost & Found +
+clipboard, Ray's jacket), outside (memorial, road signs, reflectors, guardrails, mailbox, far house
+at y = -38). All against walls or on counters: no walkway is narrowed.
+
+Showroom pages 18-32 (round 3) + viewmodels 190-197:
+`bin/scratchpy run games/nightshift/dev/test_models.py --frames 56 --png out.png --png-every 1`
+(page p is frame ~p + 4). In-engine: `dev/test_content.py` views 17-27.
+
+| kind | name | parts | far | size x*y*z (m) | features |
+|---|---|---|---|---|---|
+| 99 | K_HEIGHT_MARKS | 2 | 1 | 0.01*0.14*0.90 | tex |
+| 100 | K_SINK_MIRROR | 6 | 5 | 0.47*0.54*1.66 | prism tex pose |
+| 101 | K_PAPER_DISP | 4 | 3 | 0.13*0.28*0.42 | pose |
+| 102 | K_SPRAY_BOTTLE | 5 | 3 | 0.11*0.10*0.27 | prism tex |
+| 103 | K_LOTTO_CASE | 6 | 4 | 0.31*0.62*0.50 | tex glow pose |
+| 104 | K_SCRATCH_CARD | 2 | 1 | 0.06*0.07*0.10 | tex |
+| 105 | K_HOTDOG_ROLLER | 7 | 5 | 0.40*0.50*0.45 | tex pose |
+| 106 | K_COFFEE_POT | 6 | 6 | 0.20*0.22*0.21 | prism pose |
+| 107 | K_POLAROID | 5 | 5 | 0.01*0.12*0.50 | tex |
+| 108 | K_LITTER | 3 | 3 | 0.38*0.22*0.08 | prism yaw tex |
+| 109 | K_WIND_BUCKET | 5 | 4 | 0.28*0.28*0.90 | prism yaw pose |
+| 110 | K_PUMP_PANEL | 6 | 4 | 0.26*0.38*0.40 | prism tex glow pose |
+| 111 | K_CIG_RACK | 10 | 10 | 0.24*1.24*1.24 | tex glow pose |
+| 112 | K_WITNESS_POSTER | 5 | 4 | 0.01*0.38*0.56 | tex |
+| 113 | K_PHONE2 | 2 | 2 | 0.07*0.16*0.22 | tex |
+| 114 | K_VOMIT | 3 | 2 | 0.56*0.40*0.02 | prism yaw |
+| 115 | K_FOOTPRINTS | 6 | 6 | 2.51*0.28*0.00 |  |
+| 116 | K_GRAFFITI | 1 | 1 | 0.01*0.52*0.50 | tex |
+| 117 | K_PLUNGER | 2 | 2 | 0.14*0.14*0.58 | prism |
+| 118 | K_RAG | 2 | 2 | 0.24*0.18*0.04 | yaw |
+| 119 | K_BROOM | 3 | 3 | 0.07*0.32*1.35 | prism |
+| 120 | K_CAR_SEDAN | 12 | 11 | 4.74*1.94*1.42 | yaw tex glow pose |
+| 121 | K_CAR_PICKUP | 12 | 11 | 5.48*1.92*1.72 | yaw tex glow pose |
+| 122 | K_CAR_MINIVAN | 12 | 11 | 5.10*2.08*1.78 | yaw tex glow pose |
+| 123 | K_CAR_HATCH | 12 | 11 | 4.18*1.84*1.40 | yaw tex glow pose |
+| 124 | K_TRUCK_SEMI | 12 | 12 | 16.63*2.59*4.00 | yaw tex glow pose |
+| 125 | K_ROAD_SIGN | 3 | 2 | 0.07*0.60*2.25 | tex |
+| 126 | K_MAILBOX | 4 | 3 | 0.51*0.22*1.36 | prism |
+| 127 | K_ROAD_REFLECTOR | 2 | 2 | 0.07*0.10*1.10 | glow |
+| 128 | K_FAR_HOUSE | 8 | 8 | 8.60*12.60*8.00 | glow |
+| 129 | K_GUARDRAIL | 6 | 5 | 0.20*6.00*0.80 | glow |
+| 130 | K_HEADLIGHTS | 2 | 2 | 11.00*3.60*0.01 | glow |
+| 131 | K_GAS_NOZZLE | 3 | 3 | 0.22*0.06*0.82 | prism |
+| 140 | K_PERSON_KAREN | 14 | 10 | 0.31*0.64*1.75 | prism tex swing |
+| 141 | K_PERSON_TRUCKER | 14 | 10 | 0.34*0.65*1.80 | prism tex swing |
+| 142 | K_PERSON_TEEN | 14 | 9 | 0.32*0.52*1.70 | prism tex swing |
+| 143 | K_PERSON_DRUNK | 14 | 9 | 0.30*0.58*1.78 | prism yaw tex swing |
+| 144 | K_PERSON_NURSE | 14 | 10 | 0.34*0.57*1.72 | prism tex swing |
+| 145 | K_PERSON_OLD | 14 | 10 | 0.27*0.57*1.61 | prism tex swing |
+| 146 | K_PERSON_KID | 13 | 9 | 0.23*0.40*1.16 | prism tex swing |
+| 147 | K_CUST_ITEM | 7 | 6 | 0.14*0.32*0.27 | prism tex pose |
+| 148 | K_ID_CARD | 1 | 1 | 0.01*0.09*0.05 | tex |
+| 160 | K_AN_JACKET | 7 | 5 | 0.30*0.39*1.54 | prism |
+| 161 | K_AN_DRAWING | 3 | 1 | 0.01*0.22*0.30 | tex |
+| 162 | K_AN_SHOES | 4 | 4 | 0.20*0.21*0.07 | yaw |
+| 163 | K_AN_CLOCK | 2 | 1 | 0.06*0.30*0.30 | tex |
+| 164 | K_AN_CHAIR | 6 | 4 | 0.60*0.56*0.99 | prism yaw |
+| 165 | K_AN_FIGURE | 8 | 8 | 0.36*0.76*2.08 | prism tex |
+| 166 | K_AN_CART | 6 | 5 | 0.91*0.56*1.00 | tex |
+| 167 | K_AN_BALLOON | 4 | 2 | 0.32*0.32*1.46 | prism |
+| 168 | K_AN_TV | 6 | 5 | 0.35*0.40*0.62 | yaw tex glow pose |
+| 169 | K_AN_HANDPRINT | 2 | 2 | 0.01*0.32*0.22 | yaw tex |
+| 170 | K_AN_TOYCAR | 4 | 4 | 0.11*0.05*0.05 |  |
+| 171 | K_AN_CANDLES | 8 | 8 | 0.32*0.42*0.40 | prism yaw tex glow pose |
+| 172 | K_AN_STACK | 6 | 6 | 0.42*0.42*1.44 | tex |
+| 173 | K_AN_DOLL | 7 | 5 | 0.27*0.24*0.32 | prism tex |
+| 174 | K_AN_EXTRA_DOOR | 4 | 4 | 0.09*1.02*2.20 | tex glow |
+| 175 | K_AN_PHOTO_WALL | 3 | 1 | 0.01*0.38*0.51 | tex |
+| 176 | K_LOST_FOUND | 6 | 3 | 0.64*0.46*0.62 | prism yaw tex |
+| 177 | K_RACCOON | 10 | 9 | 0.88*0.22*0.36 | prism swing |
+| 178 | K_LOGBOOK | 3 | 2 | 0.19*0.34*0.26 | prism yaw tex |
+| 179 | K_DELIVERY_TRUCK | 11 | 11 | 7.55*2.40*3.40 | yaw tex glow pose |
+| 180 | K_HAND_TRUCK_USE | 8 | 8 | 0.50*0.51*1.27 | prism tex pose |
+| 181 | K_DELIVERY_BOX | 8 | 7 | 0.51*0.40*0.32 | tex pose |
+| 182 | K_SHELF_LABEL | 6 | 5 | 0.01*0.46*0.26 | tex pose |
+| 183 | K_PLYWOOD | 5 | 4 | 0.32*1.24*2.36 | tex pose |
+| 184 | K_STAFF_PHOTOS | 6 | 6 | 0.02*0.62*0.39 | tex |
+| 185 | K_COMMUNITY_BOARD | 7 | 5 | 0.03*1.22*0.67 | tex |
+| 186 | K_DANNY_BOX | 9 | 7 | 0.56*0.36*0.36 | prism yaw tex |
+| 187 | K_DRAWER_ITEMS | 5 | 4 | 0.35*0.44*0.26 | yaw tex |
+| 188 | K_RECEIPTS | 4 | 3 | 0.10*0.10*0.17 | prism yaw tex |
+| 189 | K_MEMORIAL | 7 | 5 | 0.26*0.56*1.05 | prism tex |
+| 190 | K_VM_SPRAY | 7 | 7 | 0.32*0.17*0.30 | prism yaw tex |
+| 191 | K_VM_RAG | 5 | 5 | 0.35*0.16*0.17 | prism yaw |
+| 192 | K_VM_PLUNGER | 6 | 6 | 0.32*0.15*0.52 | prism yaw |
+| 193 | K_VM_CARD | 7 | 5 | 0.23*0.38*0.22 | prism yaw tex |
+| 194 | K_VM_BROOM | 13 | 13 | 0.36*0.59*0.37 | prism yaw |
+| 195 | K_VM_CCTV_TABLET | 8 | 6 | 0.23*0.50*0.28 | prism yaw tex glow |
+| 196 | K_VM_BOARD | 5 | 5 | 1.10*0.11*0.85 | prism yaw tex |
+| 197 | K_VM_HAMMER | 6 | 5 | 0.34*0.13*0.37 | prism yaw |
+| 198 | K_STORY_MISC | 7 | 6 | 0.15*0.62*0.78 | prism yaw tex |
+| 199 | K_SCANNER | 4 | 3 | 0.27*0.40*0.23 | tex |

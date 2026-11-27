@@ -292,6 +292,8 @@ function snapshotTargets (vm, fullLists) {
     return out;
 }
 
+let reseedRandom = () => {};
+
 async function main () {
     const opts = parseArgs(process.argv.slice(2));
     if (!fs.existsSync(opts.file)) fail(`File not found: ${opts.file}`);
@@ -299,6 +301,10 @@ async function main () {
     if (opts.seed) {
         // mulberry32: deterministic `pick random` so runs are reproducible.
         let state = opts.seed >>> 0;
+        // Re-seeded just before the green flag: loading a project draws random
+        // block ids, so without this the game's random stream would depend on
+        // how many blocks the project has.
+        reseedRandom = () => { state = opts.seed >>> 0; };
         Math.random = () => {
             state = (state + 0x6D2B79F5) >>> 0;
             let t = state;
@@ -346,6 +352,23 @@ async function main () {
         fail(`Failed to load project: ${e && e.message || e}`);
     }
 
+    // Text to Speech needs the online synthesis service: stub it. Each speak
+    // block is recorded and waits a deterministic virtual duration instead.
+    const speech = [];
+    const pendingSpeech = [];
+    if (runtime._primitives.text2speech_speakAndWait) {
+        runtime._primitives.text2speech_speakAndWait = (args, util) => {
+            const text = String(args.WORDS).substring(0, 128);
+            const ext = runtime.ext_text2speech;
+            const state = ext && ext._getState ? ext._getState(util.target) : {};
+            const entry = {frame, sprite: util.target.getName(), text, voice: state.voiceId,
+                language: ext && ext.getCurrentLanguage ? ext.getCurrentLanguage() : undefined};
+            speech.push(entry);
+            trace({event: 'speak', ...entry});
+            return new Promise(resolve => pendingSpeech.push({until: simulatedMs + 300 + 55 * text.length, resolve}));
+        };
+    }
+
     // Attach the fake renderer after load so costume decoding (which needs a
     // real canvas) is skipped, but pen + clones still have a renderer.
     // Only rasterize when an image was asked for; otherwise just count pen ops.
@@ -365,6 +388,7 @@ async function main () {
     const mouse = runtime.ioDevices.mouse;
 
     const wallStart = realNow();
+    reseedRandom();
     vm.greenFlag();
 
     let idle = false;
@@ -389,6 +413,12 @@ async function main () {
                 isDown: action === 'down' ? true : action === 'up' ? false : undefined});
         }
 
+        for (let i = pendingSpeech.length - 1; i >= 0; i--) {
+            if (pendingSpeech[i].until <= simulatedMs) {
+                pendingSpeech[i].resolve();
+                pendingSpeech.splice(i, 1);
+            }
+        }
         runtime.currentMSecs = simulatedMs;
         runtime._step();
         simulatedMs += frameMs;
@@ -420,6 +450,7 @@ async function main () {
         idle,
         compiler: opts.compiler,
         says,
+        speech,
         errors,
         targets: snapshotTargets(vm, opts.fullLists),
         pen: {...canvas.stats}

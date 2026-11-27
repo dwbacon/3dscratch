@@ -66,7 +66,7 @@ letter = "abc"[0]
         front_blocks = blocks_with_opcode(blocks, "looks_gotofrontback")
 
         self.assertEqual(1, len(front_blocks))
-        self.assertEqual(["front", None], front_blocks[0]["fields"]["FRONT_BACK"])
+        self.assertEqual("front", front_blocks[0]["fields"]["FRONT_BACK"][0])  # id omitted (compact)
 
         with self.assertRaises(NotImplementedError):
             compile_sprite_blocks('go_to_front("back")\n')

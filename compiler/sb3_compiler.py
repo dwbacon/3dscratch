@@ -28,14 +28,16 @@ if __package__ in (None, ""):
     from compiler.errors import CompileError
     from compiler.assets import AssetStore
     from compiler.consteval import ConstEvaluator, NotConstant, scratch_value
+    from compiler.packing import pack_lists, finalize_load_vars, short_local_names, read_pragma, compress_block_ids, drop_obscured_shadows, LOAD_NAMES
     from compiler.lowering import (ProcInfo, Lowerer, NameUse, names_in, localize, call_graph,
-                                   recursive_groups, add_recursion_frames)
+                                   recursive_groups, add_recursion_frames, fold_call_temps)
 else:
     from .errors import CompileError
     from .assets import AssetStore
     from .consteval import ConstEvaluator, NotConstant, scratch_value
+    from .packing import pack_lists, finalize_load_vars, short_local_names, read_pragma, compress_block_ids, drop_obscured_shadows, LOAD_NAMES
     from .lowering import (ProcInfo, Lowerer, NameUse, names_in, localize, call_graph,
-                           recursive_groups, add_recursion_frames)
+                           recursive_groups, add_recursion_frames, fold_call_temps)
 
 SCRIPT_DIR = Path(__file__).parent.absolute()
 PROJECT_DIR = SCRIPT_DIR.parent
@@ -46,10 +48,12 @@ DATA_LIST_COPY_THRESHOLD = 16   # mutable constant lists bigger than this are re
 
 
 _B36 = "0123456789abcdefghijklmnopqrstuvwxyz"
+_B62 = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+_ID_LEAD = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 
 def _b36(n: int) -> str:
-    """Short ids (lossless size win: block ids are referenced tens of thousands of times)."""
+    """Base-36 with a "~" lead (kept for target tags and other non-block ids)."""
     out = ""
     while True:
         n, r = divmod(n, 36)
@@ -58,6 +62,29 @@ def _b36(n: int) -> str:
             return "~" + out
 
 
+def _short_id(n: int, lead: str = _ID_LEAD) -> str:
+    """Shortest id for counter n >= 0: one char from `lead`, then base 62.
+
+    Lossless size win: block ids are referenced tens of thousands of times. The
+    lead is never a digit, so ids are never integer-like (JavaScript objects
+    iterate integer-like keys first, which would reorder scripts), and block ids
+    (uppercase lead) never equal variable/list ids (lowercase "v"/"l" lead).
+    """
+    n, r = divmod(n, len(lead))
+    out = lead[r]
+    while n:
+        n -= 1
+        n, r2 = divmod(n, 62)
+        out += _B62[r2]
+    return out
+
+
+def _cjson(value: Any) -> str:
+    """Compact JSON for mutation strings (argumentids etc.)."""
+    return json.dumps(value, separators=(",", ":"))
+
+
+_ID_FIELDS = {"VARIABLE", "LIST", "BROADCAST_OPTION"}
 class SB3Block:
     """Represents a single Scratch block."""
 
@@ -86,14 +113,19 @@ class SB3Block:
         if self.inputs:
             result["inputs"] = self.inputs
         if self.fields:
-            result["fields"] = self.fields
+            # ["this script", null] -> ["this script"]: the VM only sets a field id
+            # when one is given; variable/list/broadcast fields keep theirs.
+            result["fields"] = {k: ([v[0]] if isinstance(v, list) and len(v) == 2 and v[1] is None
+                                    and k not in _ID_FIELDS else v)
+                                for k, v in self.fields.items()}
         if self.shadow:
             result["shadow"] = True
         if self.topLevel:
             result["topLevel"] = True
             result["x"] = self.x or 0
             result["y"] = self.y or 0
-        if self.mutation is not None:
+        if self.mutation is not None and not (self.opcode == "control_stop" and self.mutation.get("hasnext") == "false"):
+            # control_stop without a mutation is a cap block, the same as hasnext="false"
             result["mutation"] = self.mutation
         return result
 
@@ -160,6 +192,30 @@ def _normalize_pen_param(value: str) -> str:
             "transparent": "transparency", "transparency": "transparency"}.get(v, value)
 
 
+TTS_VOICES = ("ALTO", "TENOR", "SQUEAK", "GIANT", "KITTEN")
+TTS_LANGUAGES = {
+    "ar": "arabic", "zh-cn": "chinese", "da": "danish", "nl": "dutch", "en": "english", "fr": "french",
+    "de": "german", "hi": "hindi", "is": "icelandic", "it": "italian", "ja": "japanese", "ko": "korean",
+    "nb": "norwegian", "pl": "polish", "pt-br": "portuguese (brazilian)", "pt": "portuguese", "ro": "romanian",
+    "ru": "russian", "es": "spanish", "es-419": "spanish (latin american)", "sv": "swedish", "tr": "turkish",
+    "cy": "welsh",
+}
+
+
+def _normalize_tts_voice(value: str) -> str:
+    v = value.strip().upper()
+    return v if v in TTS_VOICES else value
+
+
+def _normalize_tts_language(value: str) -> str:
+    v = value.strip().lower().replace("_", "-")
+    if v in TTS_LANGUAGES:
+        return v
+    by_name = {name: code for code, name in TTS_LANGUAGES.items()}
+    by_name.update({"chinese (mandarin)": "zh-cn", "mandarin": "zh-cn", "zh": "zh-cn", "brazilian": "pt-br"})
+    return by_name.get(v, value)
+
+
 MENU_INPUT_SPECS: Dict[str, Dict[str, Tuple[str, str, Optional[Callable[[str], str]]]]] = {
     "motion_goto": {"TO": ("motion_goto_menu", "TO", _normalize_goto_option)},
     "motion_glideto": {"TO": ("motion_glideto_menu", "TO", _normalize_goto_option)},
@@ -176,6 +232,8 @@ MENU_INPUT_SPECS: Dict[str, Dict[str, Tuple[str, str, Optional[Callable[[str], s
     "sensing_distanceto": {"DISTANCETOMENU": ("sensing_distancetomenu", "DISTANCETOMENU", _normalize_mouse_value)},
     "sensing_keypressed": {"KEY_OPTION": ("sensing_keyoptions", "KEY_OPTION", _normalize_key_option)},
     "sensing_of": {"OBJECT": ("sensing_of_object_menu", "OBJECT", _normalize_mouse_value)},
+    "text2speech_setVoice": {"VOICE": ("text2speech_menu_voices", "voices", _normalize_tts_voice)},
+    "text2speech_setLanguage": {"LANGUAGE": ("text2speech_menu_languages", "languages", _normalize_tts_language)},
 }
 
 # Inputs that take a boolean (hexagonal) reporter.
@@ -218,7 +276,8 @@ class ScratchTarget:
         if name in self._var_by_name:
             return self._var_by_name[name]
         self._var_counter += 1
-        var_id = f"v{_b36(self._var_counter)[1:]}{self._tag}"
+        ScratchTarget._ids = getattr(ScratchTarget, "_ids", 0) + 1
+        var_id = _short_id(ScratchTarget._ids - 1, "v")
         self.variables[var_id] = [name, initial]
         self._var_by_name[name] = var_id
         return var_id
@@ -230,7 +289,8 @@ class ScratchTarget:
                 self.lists[list_id][1] = list(initial)
             return list_id
         self._list_counter += 1
-        list_id = f"l{_b36(self._list_counter)[1:]}{self._tag}"
+        ScratchTarget._ids = getattr(ScratchTarget, "_ids", 0) + 1
+        list_id = _short_id(ScratchTarget._ids - 1, "l")
         self.lists[list_id] = [name, list(initial or [])]
         self._list_by_name[name] = list_id
         return list_id
@@ -265,7 +325,8 @@ class ContextPlan:
 
 IGNORED_MODULES = {"math", "random", "scratch", "scratchpy", "typing", "__future__"}
 YIELDING_CALLS = {"wait", "wait_until", "glide_to_xy", "glide_to", "say_for_secs", "think_for_secs",
-                  "ask_and_wait", "broadcast_and_wait", "play_sound_until_done", "switch_backdrop_and_wait"}
+                  "ask_and_wait", "broadcast_and_wait", "play_sound_until_done", "switch_backdrop_and_wait",
+                  "speak_and_wait", "speak"}
 STRING_REPORTERS = {"str", "answer", "username", "costume_name", "backdrop_name", "chr", "join", "letter_of"}
 BOOLEAN_REPORTERS = {"touching", "touching_color", "color_touching_color", "key_pressed", "mouse_down",
                      "list_contains", "contains"}
@@ -274,7 +335,18 @@ BOOLEAN_REPORTERS = {"touching", "touching_color", "color_touching_color", "key_
 class SB3Compiler:
     """Compiles the Python DSL to a Scratch 3 project."""
 
-    def __init__(self, embed_source: bool = True, search_dirs: Optional[List[Path]] = None):
+    def __init__(self, embed_source: bool = True, search_dirs: Optional[List[Path]] = None,
+                 pack: Optional[str] = None, short_locals: Optional[bool] = None,
+                 drop_shadows: Optional[bool] = None):
+        """pack: "auto" (default: pack big constant lists when that saves >= 64 KB),
+        "on" or "off". short_locals: name function locals `var` instead of `func.var`.
+        None means: use the main file's `# scratchpy: ...` pragma, else the default."""
+        if pack not in (None, "auto", "on", "off"):
+            raise ValueError("pack must be 'auto', 'on' or 'off'")
+        self.pack = pack
+        self.short_locals = short_locals
+        self.drop_shadows = drop_shadows
+        self.pack_report: Dict[str, Any] = {}
         self.block_id_counter = 0
         self.comment_id_counter = 0
         self.embed_source = embed_source
@@ -282,6 +354,7 @@ class SB3Compiler:
         self.broadcasts: Dict[str, str] = {}
         self.extensions_used: set = set()
         self.targets: List[ScratchTarget] = []
+        ScratchTarget._ids = 0  # variable/list id counter (ids are unique project-wide)
         self.stage = ScratchTarget("Stage", is_stage=True)
         self.targets.append(self.stage)
         self.current_target: ScratchTarget = None
@@ -309,6 +382,8 @@ class SB3Compiler:
         self.stats: Dict[str, Any] = {}
         self._current_unit = None
         self._unit_block_counts: Dict[str, int] = {}
+        self._index_alias: Dict[str, str] = {}
+        self._local_aliased: Set[str] = set()
 
     # ------------------------------------------------------------------
     # Small helpers
@@ -329,7 +404,7 @@ class SB3Compiler:
 
     def generate_block_id(self) -> str:
         self.block_id_counter += 1
-        return _b36(self.block_id_counter)
+        return _short_id(self.block_id_counter - 1)
 
     def new_block(self, opcode: str, parent: Optional[str] = None, top_level: bool = False) -> Tuple[str, SB3Block]:
         block_id = self.generate_block_id()
@@ -1144,6 +1219,19 @@ class SB3Compiler:
     # -- subscripts -------------------------------------------------------
 
     def python_index_to_scratch(self, expr: ast.expr, allow_sentinels: bool = True, list_name: Optional[str] = None) -> ast.expr:
+        alias = self._index_alias
+        if alias:
+            if isinstance(expr, ast.Name) and expr.id in alias:
+                return ast.copy_location(ast.Name(id=alias[expr.id], ctx=ast.Load()), expr)
+            if isinstance(expr, ast.BinOp) and isinstance(expr.op, (ast.Add, ast.Sub)) and isinstance(expr.left, ast.Name) \
+                    and expr.left.id in alias and isinstance(expr.right, ast.Constant) and isinstance(expr.right.value, int) \
+                    and not isinstance(expr.right.value, bool):
+                if isinstance(expr.op, ast.Sub) and expr.right.value == 1:
+                    return ast.copy_location(ast.Name(id=expr.left.id, ctx=ast.Load()), expr)
+                delta = expr.right.value if isinstance(expr.op, ast.Add) else -expr.right.value
+                return ast.copy_location(ast.BinOp(left=ast.Name(id=alias[expr.left.id], ctx=ast.Load()),
+                                                   op=ast.Add() if delta >= 0 else ast.Sub(),
+                                                   right=ast.Constant(value=abs(delta))), expr)
         if isinstance(expr, ast.Constant) and isinstance(expr.value, str):
             if allow_sentinels:
                 sentinel = _normalize_index_sentinel(expr.value)
@@ -1413,6 +1501,25 @@ class SB3Compiler:
         return block_id
 
     def compile_assign(self, node: ast.Assign, prev_block_id: Optional[str]) -> Optional[str]:
+        last = self._compile_assign(node, prev_block_id)
+        t = node.targets[0] if len(node.targets) == 1 else None
+        if isinstance(t, ast.Name):
+            return self._refresh_alias(t.id, last)
+        return last
+
+    def _refresh_alias(self, name: str, last: Optional[str]) -> Optional[str]:
+        """After a local that has an index alias changes: alias = local + 1."""
+        alias = self._index_alias.get(name) if self._index_alias else None
+        if alias is None or name not in self._local_aliased:
+            return last
+        start = self.statement_start_block or last
+        bid = self._compile_assign(ast.Assign(targets=[ast.Name(id=alias, ctx=ast.Store())],
+                                              value=ast.BinOp(left=ast.Name(id=name, ctx=ast.Load()), op=ast.Add(),
+                                                              right=ast.Constant(value=1))), last)
+        self.statement_start_block = start
+        return bid
+
+    def _compile_assign(self, node: ast.Assign, prev_block_id: Optional[str]) -> Optional[str]:
         if len(node.targets) != 1:
             raise self.error("multiple assignment targets should have been lowered", node)
         target = node.targets[0]
@@ -1585,6 +1692,12 @@ class SB3Compiler:
         return rep_id
 
     def compile_augassign(self, node: ast.AugAssign, prev_block_id: Optional[str]) -> Optional[str]:
+        last = self._compile_augassign(node, prev_block_id)
+        if isinstance(node.target, ast.Name):
+            return self._refresh_alias(node.target.id, last)
+        return last
+
+    def _compile_augassign(self, node: ast.AugAssign, prev_block_id: Optional[str]) -> Optional[str]:
         if not isinstance(node.target, ast.Name):
             raise self.error("augmented assignment only supports variables", node)
         var_name = node.target.id
@@ -1639,18 +1752,33 @@ class SB3Compiler:
             raise self.error("for loops only support a single loop variable", node)
         args = it.args
         loop_var = node.target.id
-        self.resolve_variable_id(loop_var)
+        bare = len(args) == 1 and self._counter_unused(loop_var, node)
+        if not bare:
+            self.resolve_variable_id(loop_var)
         inc = ast.AugAssign(target=ast.Name(id=loop_var, ctx=ast.Store()), op=ast.Add(), value=ast.Constant(value=1))
 
+        if bare:
+            # `for _ in range(n)` whose variable is never read anywhere: a bare repeat
+            repeat_id, repeat_block = self.new_block("control_repeat", parent=prev_block_id)
+            repeat_block.inputs["TIMES"] = self.input_from_expr(args[0], repeat_id)
+            self.link(prev_block_id, repeat_id)
+            body_id = self.compile_body(node.body, repeat_id)
+            if body_id:
+                repeat_block.inputs["SUBSTACK"] = [2, body_id]
+            self.statement_start_block = repeat_id
+            return repeat_id
+
         if len(args) == 1:
+            self.statement_start_block = None
             init_id = self.compile_assign(ast.Assign(targets=[ast.Name(id=loop_var, ctx=ast.Store())], value=ast.Constant(value=0)), prev_block_id)
+            init_start = self.statement_start_block or init_id
             repeat_id, repeat_block = self.new_block("control_repeat", parent=init_id)
             repeat_block.inputs["TIMES"] = self.input_from_expr(args[0], repeat_id)
             self.current_target.blocks[init_id].next = repeat_id
             body_id = self.compile_body(node.body + [inc], repeat_id)
             if body_id:
                 repeat_block.inputs["SUBSTACK"] = [2, body_id]
-            self.statement_start_block = init_id
+            self.statement_start_block = init_start
             return repeat_id
 
         start, stop = args[0], args[1]
@@ -1658,7 +1786,9 @@ class SB3Compiler:
         step_value = self.const_value(step)
         if step_value == 0:
             raise self.error("range() step cannot be 0", node)
+        self.statement_start_block = None
         init_id = self.compile_assign(ast.Assign(targets=[ast.Name(id=loop_var, ctx=ast.Store())], value=start), prev_block_id)
+        init_start = self.statement_start_block or init_id
         start_value = self.const_value(start)
         stop_value = self.const_value(stop)
         loop_var_name = ast.Name(id=loop_var, ctx=ast.Load())
@@ -1688,8 +1818,20 @@ class SB3Compiler:
         body_id = self.compile_body(node.body + [inc], repeat_id)
         if body_id:
             repeat_block.inputs["SUBSTACK"] = [2, body_id]
-        self.statement_start_block = init_id
+        self.statement_start_block = init_start
         return repeat_id
+
+    def _counter_unused(self, loop_var: str, node: ast.For) -> bool:
+        if loop_var.startswith("_pk_r"):
+            return True
+        if loop_var != "_" and not loop_var.endswith("._"):
+            return False
+        if getattr(self, "_underscore_loaded", None) is None:
+            loaded = set()
+            for tree in self._all_trees:
+                loaded |= names_in(tree).loaded
+            self._underscore_loaded = "_" in loaded
+        return not self._underscore_loaded
 
     def compile_while(self, node: ast.While, prev_block_id: Optional[str]) -> Optional[str]:
         test = node.test
@@ -1860,9 +2002,8 @@ class SB3Compiler:
         block.mutation = {
             "tagName": "mutation", "children": [],
             "proccode": info.proccode,
-            "argumentids": json.dumps(info.arg_ids),
-            "warp": "true" if info.warp else "false",
-        }
+            "argumentids": _cjson(info.arg_ids),
+        }  # no "warp" on calls: Scratch and TurboWarp read it from the definition only
         values: List[Optional[ast.expr]] = [None] * len(info.params)
         if len(call.args) > len(info.params):
             raise self.error(f"{info.name}() takes {len(info.params)} argument(s) but got {len(call.args)}", call)
@@ -1908,6 +2049,11 @@ class SB3Compiler:
                     menu_value = str(const)
                     if normalizer:
                         menu_value = normalizer(menu_value)
+                    if (menu_opcode == "text2speech_menu_voices" and menu_value not in TTS_VOICES) or \
+                            (menu_opcode == "text2speech_menu_languages" and menu_value not in TTS_LANGUAGES):
+                        raise self.error(f"unknown {field_name[:-1]} {menu_value!r}; use one of "
+                                         f"{', '.join(TTS_VOICES if field_name == 'voices' else TTS_LANGUAGES)}",
+                                         value_expr)
                     shadow_block.fields[field_name] = [menu_value, None]
                     block.inputs[input_name] = [1, shadow_id]
                 else:
@@ -1945,7 +2091,11 @@ class SB3Compiler:
                 cond = self.condition_input(value_expr, block_id)
                 if cond:
                     block.inputs[input_name] = cond
-            elif input_name in {"MESSAGE", "QUESTION"}:
+            elif input_name in {"MESSAGE", "QUESTION", "WORDS"}:
+                if input_name == "WORDS" and isinstance(value_expr, ast.Constant) and len(str(value_expr.value)) > 128:
+                    self.warn(("tts-long", str(value_expr.value)[:40]),
+                              f"speak(): Scratch's Text to Speech only says the first 128 characters of "
+                              f"{str(value_expr.value)[:40]!r}...; split the line")
                 block.inputs[input_name] = self._text_input(value_expr, block_id)
             else:
                 block.inputs[input_name] = self.input_from_expr(value_expr, block_id)
@@ -2035,15 +2185,69 @@ class SB3Compiler:
             info.param_types = ["boolean" if p == "%b" else "string_number" for p in placeholders]
         return info
 
+    PARAM_COPY_MIN_READS = 5
+
+    def _param_copies(self, info: ProcInfo, body: List[ast.stmt]) -> Dict[str, str]:
+        reads: Counter = Counter()
+        module = ast.Module(body=list(body), type_ignores=[])
+        taken: Set[str] = set()
+        for n in ast.walk(module):
+            if isinstance(n, ast.Name):
+                if n.id.endswith("._stack"):
+                    return {}
+                taken.add(n.id)
+                if isinstance(n.ctx, ast.Load):
+                    reads[n.id] += 1
+        out = {}
+        for i, p in enumerate(info.params):
+            local = f"{info.prefix}.{p}"
+            if p in info.reporter_params and info.param_types[i] != "boolean" and local not in taken \
+                    and reads[p] >= self.PARAM_COPY_MIN_READS:
+                out[p] = local
+        return out
+
+    def _index_aliases(self, info: ProcInfo, body: List[ast.stmt]) -> Dict[str, str]:
+        """Parameters used as a list index at least twice and never reassigned."""
+        params = [p for p in info.params if p in info.reporter_params
+                  and info.param_types[info.params.index(p)] != "boolean"]
+        self._local_aliased = set()
+        uses: Counter = Counter()
+        module = ast.Module(body=list(body), type_ignores=[])
+        for n in ast.walk(module):
+            if isinstance(n, ast.Name) and n.id.endswith("._stack"):
+                return {}  # recursive: a per-call alias would be clobbered
+            if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and n.id in params:
+                params.remove(n.id)
+            if isinstance(n, ast.Subscript) and isinstance(n.value, ast.Name) and \
+                    (self.is_list_name(n.value.id) or n.value.id in self.const_lists):
+                sl = n.slice
+                if isinstance(sl, ast.BinOp) and isinstance(sl.op, (ast.Add, ast.Sub)) and isinstance(sl.right, ast.Constant):
+                    sl = sl.left
+                if isinstance(sl, ast.Name):
+                    uses[sl.id] += 1
+        out = {p: f"{info.prefix}.{p}+1" for p in params if uses[p] >= 2}
+        # Locals: keep `v+1` up to date after every assignment to v (only this
+        # function writes its locals), when uses outnumber twice the stores.
+        stores: Counter = Counter()
+        for n in ast.walk(module):
+            if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store):
+                stores[n.id] += 1
+        local_prefix = info.prefix + "."
+        for name, k in uses.items():
+            if name.startswith(local_prefix) and name not in out and stores[name] and k >= 2 * stores[name] + 1:
+                out[name] = name + "+1"
+                self._local_aliased.add(name)
+        return out
+
     def compile_proc_definition(self, info: ProcInfo):
         proto_id, proto = self.new_block("procedures_prototype")
         proto.shadow = True
         proto.mutation = {
             "tagName": "mutation", "children": [],
             "proccode": info.proccode,
-            "argumentids": json.dumps(info.arg_ids),
-            "argumentnames": json.dumps(info.params),
-            "argumentdefaults": json.dumps(["false" if t == "boolean" else "" for t in info.param_types]),
+            "argumentids": _cjson(info.arg_ids),
+            "argumentnames": _cjson(info.params),
+            "argumentdefaults": _cjson(["false" if t == "boolean" else "" for t in info.param_types]),
             "warp": "true" if info.warp else "false",
         }
         def_id, def_block = self.new_block("procedures_definition", parent=None, top_level=True)
@@ -2063,10 +2267,39 @@ class SB3Compiler:
         body = info.lowered
         if body and isinstance(body[-1], ast.Return):
             body = body[:-1]  # falling off the end needs no stop block
+        # Copies/aliases of parameters live in sprite variables, so only for procedures
+        # that can't re-enter: not recursive, and run without screen refresh (no
+        # other script can call them while they are paused).
+        reentrant = info.name in getattr(self, "_recursive_procs", set()) or not info.warp
+        copies = {} if reentrant else self._param_copies(info, body)
+        if copies:
+            # A parameter read many times is copied into a local once: each read is
+            # then an inline variable reference instead of an argument-reporter block.
+            from .lowering import Renamer
+            body = [ast.Assign(targets=[ast.Name(id=local, ctx=ast.Store())], value=ast.Name(id=p, ctx=ast.Load()),
+                               lineno=None) for p, local in copies.items()] + \
+                [Renamer(copies).visit(copy.deepcopy(stmt)) for stmt in body]
+            for p, local in copies.items():
+                if p in info.param_str:
+                    self.string_names.add(local)
+        aliases = self._index_aliases(info, body)
+        if reentrant:
+            aliases = {k: v for k, v in aliases.items() if k in self._local_aliased}
+        if aliases:
+            # `p + 1` computed once: every `items[p]` then reads a variable instead of
+            # an (argument reporter + add) pair. Lossless; smaller and faster.
+            entry = [ast.Assign(targets=[ast.Name(id=alias, ctx=ast.Store())],
+                                value=ast.BinOp(left=ast.Name(id=p, ctx=ast.Load()), op=ast.Add(),
+                                                right=ast.Constant(value=1)), lineno=None)
+                     for p, alias in aliases.items() if p not in self._local_aliased]
+            body = entry + list(body)
+        prev_alias = self._index_alias
+        self._index_alias = aliases
         try:
             body_id = self.compile_body(body, def_id)
         finally:
             self.proc_arg_types, self._current_str_params = prev_args, prev_str
+            self._index_alias = prev_alias
         if body_id:
             def_block.next = body_id
             self.current_target.blocks[body_id].parent = def_id
@@ -2224,6 +2457,9 @@ class SB3Compiler:
                     used_elsewhere |= names_in(info.node).all
                 used_elsewhere |= names_in(p.implicit).all
             global_names |= (top_stored & used_elsewhere)
+        # Loader status (see compiler/packing.py) is always a stage global.
+        for tree in self._all_trees:
+            global_names |= names_in(tree).all & set(LOAD_NAMES)
         self.global_names = global_names
 
     def plan_target(self, plan: ContextPlan, string_refs: Set[str]):
@@ -2287,11 +2523,11 @@ class SB3Compiler:
         # 3. lower
         for name, info in plan.procs.items():
             lowerer = Lowerer(info.prefix, plan.procs, list_names, info)
-            info.lowered = lowerer.lower_loops(lowerer.lower_block(localized_procs[name]))
+            info.lowered = fold_call_temps(lowerer.lower_loops(lowerer.lower_block(localized_procs[name])), info.prefix)
             self._forced_str |= lowerer.string_names
         for f, event, prefix, body in localized_events:
             lowerer = Lowerer(prefix, plan.procs, list_names)
-            plan.events.append((f, event, lowerer.lower_loops(lowerer.lower_block(body))))
+            plan.events.append((f, event, fold_call_temps(lowerer.lower_loops(lowerer.lower_block(body)), prefix)))
             self._forced_str |= lowerer.string_names
         flag_prefix = "flag"
         while flag_prefix in used_prefixes:
@@ -2348,6 +2584,8 @@ class SB3Compiler:
                 continue
             self.resolve_list_id(name, [])
 
+        # procedures that can re-enter themselves keep per-call argument reporters
+        self._recursive_procs = set(recursive_groups(call_graph(plan.procs)))
         for info in plan.procs.values():
             self._unit_start(f"{target.name}.{info.name}()")
             self.compile_proc_definition(info)
@@ -2495,6 +2733,17 @@ class SB3Compiler:
             self.emit_target(plan, comments_by_target.get(plan.target, []))
 
         self.warn_likely_list_index_mismatches(plans)
+        pragma = read_pragma(python_code)
+        if self.pack is None:
+            self.pack = pragma.get("pack", "auto")
+        if self.short_locals is None:
+            self.short_locals = pragma.get("short_locals", False)
+        if self.drop_shadows is None:
+            self.drop_shadows = pragma.get("drop_shadows", False)
+        self.pack_report = pack_lists(self, self.pack)
+        finalize_load_vars(self, bool(self.pack_report.get("packed")))
+        if self.short_locals:
+            self.pack_report["short_locals_saved"] = short_local_names(self)
         return self.build_project(python_code)
 
     def build_project(self, python_code: str) -> Dict[str, Any]:
@@ -2533,6 +2782,9 @@ class SB3Compiler:
                                     "direction": target.direction, "draggable": target.draggable,
                                     "rotationStyle": target.rotationStyle})
             project["targets"].append(target_dict)
+        if self.drop_shadows:
+            self.pack_report["drop_shadows_saved"] = drop_obscured_shadows(project)
+        compress_block_ids(project)
         self.stats = {
             "blocks": sum(len(t.blocks) for t in self.targets),
             "targets": {t.name: len(t.blocks) for t in ordered},
@@ -2741,6 +2993,12 @@ STATEMENT_CALLS: Dict[str, Tuple[str, Dict[str, Any], Dict[str, Any], Optional[s
     "pen_set_color_param": ("pen_setPenColorParamTo", {"COLOR_PARAM": 0, "VALUE": 1}, {}, "pen"),
     "pen_change_size": ("pen_changePenSizeBy", {"SIZE": 0}, {}, "pen"),
     "pen_set_size": ("pen_setPenSizeTo", {"SIZE": 0}, {}, "pen"),
+
+    # text to speech (extension; needs internet at runtime; speaks the first 128 characters)
+    "speak_and_wait": ("text2speech_speakAndWait", {"WORDS": 0}, {}, "text2speech"),
+    "speak": ("text2speech_speakAndWait", {"WORDS": 0}, {}, "text2speech"),
+    "set_voice": ("text2speech_setVoice", {"VOICE": 0}, {}, "text2speech"),
+    "set_language": ("text2speech_setLanguage", {"LANGUAGE": 0}, {}, "text2speech"),
 
     # data
     "show_variable": ("data_showvariable", {}, {"VARIABLE": 0}, None),

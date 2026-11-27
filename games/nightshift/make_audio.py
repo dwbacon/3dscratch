@@ -1052,6 +1052,426 @@ def spill():
     return mix((thump(200, 90, 0.2, 0.03, 1500, 0.6, 733), 0, 0.6), (splash, 0, 0.8), (drops, 0.05, 0.6))
 
 
+# ---------------------------------------------------------------------------
+# Round 3 SFX (STORY+AUDIO): road, jobs, radio, anomalies
+# ---------------------------------------------------------------------------
+
+def doppler_pass(t, f0, seed, semi=False):
+    """A vehicle passing on wet asphalt: pitch falls through the closest point (t/2),
+    loudness peaks there, tire hiss on top."""
+    mid = t / 2
+    c = 343.0
+    v = 24.0 if not semi else 20.0
+    d0 = 6.0
+    def rel(fr):
+        x = (fr * t - mid) * v
+        return x, math.sqrt(x * x + d0 * d0)
+    def fmul(fr):
+        x, d = rel(fr)
+        vr = v * x / d                      # receding speed (+ away)
+        return c / (c + vr)
+    def amp(fr):
+        _x, d = rel(fr)
+        return min(1.0, (d0 / d) ** 1.4)
+    eng = engine(t, lambda fr: f0 * fmul(fr), amp, seed)
+    n = N(t)
+    hiss = bp(white(t, seed + 7), 1800, 0.45)
+    hiss = svf(hiss, lambda fr: 900 + 2600 * fmul(fr) ** 6 * amp(fr), 0.6, "lp")
+    spray = [h * amp(i / n) ** 1.2 for i, h in enumerate(hiss)]
+    parts = [(eng, 0, 0.55 if not semi else 0.8), (spray, 0, 0.9)]
+    if semi:
+        whine = osc(f0 * 9, t, "saw")
+        whine = [w * amp(i / n) ** 2 * fmul(i / n) for i, w in enumerate(lp(whine, 900))]
+        parts.append((whine, 0, 0.12))
+        rumble = [r * amp(i / n) for i, r in enumerate(lp(white(t, seed + 9), 70))]
+        parts.append((rumble, 0, 1.6))
+    return fade(mix(*parts), 0.2, 0.3)
+
+
+def car_pass():
+    return doppler_pass(3.2, 38, 801)
+
+
+def truck_pass():
+    return doppler_pass(4.2, 22, 811, semi=True)
+
+
+def car_idle():
+    t = 2.5
+    return fade(engine(t, lambda f: 26 + 1.5 * math.sin(TAU * 3 * f), lambda f: 0.6, 821), 0.15, 0.15)
+
+
+def car_start():
+    t = 2.2
+    starter = mul(osc(160, 0.7, "saw", f_end=210), [0.5 + 0.5 * math.sin(TAU * 12 * i / SR) for i in range(N(0.7))])
+    starter = lp(starter, 900)
+    eng = engine(1.5, lambda f: 26 + 30 * math.exp(-((f - 0.2) / 0.15) ** 2), lambda f: min(1, f / 0.05) * (1 - 0.3 * f), 831)
+    return mix((starter, 0, 0.6), (eng, 0.65, 0.9))
+
+
+def car_horn():
+    t = 0.75
+    a = osc(415, t, "square")
+    b = osc(523, t, "square")
+    s = lp(mix((a, 0, 0.5), (b, 0, 0.5)), 2200, 1.5)
+    s = bp(s, 900, 0.7)
+    return softclip(mul(s, env_lin(t, [(0, 0), (0.01, 1), (0.68, 1), (0.75, 0)])), 2.0)
+
+
+def car_brake():
+    t = 1.1
+    sq = osc(1900, t, "saw", f_end=1500, jitter=0.02, seed=841)
+    sq = bp(sq, 2100, 4)
+    hiss = bp(white(t, 842), 2400, 0.5)
+    env = env_lin(t, [(0, 0), (0.08, 1), (0.8, 0.8), (1.1, 0)])
+    return mix((mul(sq, env), 0, 0.35), (mul(hiss, env), 0, 0.6))
+
+
+def pump_handle():
+    return mix((thump(220, 140, 0.2, 0.03, 2200, 0.7, 851), 0, 0.9), (modal(1250, 0.4, METAL[:3], seed=852), 0, 0.2),
+               (click(2800, 3, 0.03, 0.004, 853), 0.12, 0.6))
+
+
+def pump_run():
+    t = 2.0
+    hum = lp(osc(118, t, "saw"), 600)
+    flow = bp(white(t, 861), 900, 0.8)
+    trem = [0.8 + 0.2 * math.sin(TAU * 7 * i / SR) for i in range(N(t))]
+    return fade(mix((hum, 0, 0.25), (mul(flow, trem), 0, 0.6)), 0.08, 0.15)
+
+
+def toilet_flush():
+    t = 3.6
+    handle = mix((click(2400, 2, 0.04, 0.006, 871), 0, 0.7), (thump(180, 110, 0.15, 0.02, 1500, 0.5, 872), 0, 0.5))
+    rush = svf(white(t, 873), lambda f: 600 + 1400 * math.sin(math.pi * min(1, f * 1.3)), 0.8, "bp")
+    rush = mul(rush, env_lin(t, [(0, 0), (0.15, 1), (1.4, 0.9), (2.4, 0.35), (3.6, 0)]))
+    gurgle = scatter(2.0, 24, lambda r: (mul(osc(r.uniform(200, 500), 0.08, f_end=r.uniform(600, 900)), env_ad(0.08, 0.004, 0.025)), r.uniform(0.1, 0.35)), 874,
+                     lambda r: r.uniform(0.6, 2.4))
+    refill = mul(bp(white(1.6, 875), 3000, 2.0), env_lin(1.6, [(0, 0), (0.4, 0.3), (1.6, 0)]))
+    return reverb(mix((handle, 0, 1.0), (rush, 0.1, 0.8), (gurgle, 0, 0.7), (refill, 2.0, 0.4)), 0.2, 0.7, 0.4, 0.6)
+
+
+def plunger():
+    t = 0.8
+    suck = mul(svf(white(t, 881), lambda f: 300 + 400 * f, 3.0, "bp"), env_lin(t, [(0, 0), (0.1, 1), (0.4, 0.6), (0.5, 0)]))
+    pop = mix((thump(160, 260, 0.1, 0.02, 1200, 0.5, 882), 0, 1.0), (click(900, 2, 0.04, 0.008, 883), 0, 0.6))
+    return mix((suck, 0, 0.7), (pop, 0.45, 0.9))
+
+
+def spray():
+    t = 0.45
+    out = silence(t)
+    for at in (0.0, 0.22):
+        hs = mul(hp(white(0.18, 891 + int(at * 10)), 3500), env_lin(0.18, [(0, 0), (0.01, 1), (0.14, 0.8), (0.18, 0)]))
+        add(out, hs, at, 0.7)
+        add(out, click(2000, 3, 0.02, 0.003, 895), at, 0.4)
+    return out
+
+
+def wipe():
+    t = 0.5
+    sq = mul(svf(white(t, 901), lambda f: 1800 + 1200 * math.sin(TAU * f), 6.0, "bp"), [0.6 + 0.4 * w for w in osc(23, t)])
+    return mul(sq, env_lin(t, [(0, 0), (0.08, 1), (0.4, 0.8), (0.5, 0)]))
+
+
+def broom():
+    t = 0.6
+    s = mul(svf(white(t, 911), lambda f: 2500 + 2000 * f, 0.7, "bp"), env_lin(t, [(0, 0), (0.12, 1), (0.45, 0.6), (0.6, 0)]))
+    bristle = scatter(t, 40, lambda r: (click(r.uniform(3000, 7000), 2, 0.015, 0.002, r.randint(0, 999)), r.uniform(0.05, 0.2)), 912)
+    return mix((s, 0, 0.6), (bristle, 0, 0.5))
+
+
+def squeegee():
+    t = 0.9
+    sq = osc(420, t, "saw", f_end=560, jitter=0.12, seed=921)
+    sq = bp(sq, 1300, 3)
+    water = bp(white(t, 922), 1100, 0.7)
+    env = env_lin(t, [(0, 0), (0.1, 1), (0.75, 0.8), (0.9, 0)])
+    return mix((mul(sq, env), 0, 0.35), (mul(water, env), 0, 0.6))
+
+
+def glass_break():
+    t = 1.6
+    crash = noise_burst(0.4, 4500, 0.5, 0.06, 0.0005, 931, "hp")
+    shards = scatter(1.2, 50, lambda r: (modal(r.uniform(2500, 7500), 0.25, [(1, 1, 0.05), (2.4, 0.5, 0.03)], seed=r.randint(0, 999)), r.uniform(0.1, 0.5)), 932,
+                     lambda r: r.betavariate(1.2, 3) * 1.2)
+    thud = thump(140, 70, 0.3, 0.04, 1500, 0.6, 933)
+    splat = mul(bp(white(0.5, 934), 900, 1.0), env_lin(0.5, [(0, 0), (0.02, 0.6), (0.5, 0)]))
+    return mix((thud, 0, 0.8), (crash, 0, 0.9), (shards, 0.01, 0.8), (splat, 0.05, 0.5))
+
+
+def splat():
+    t = 0.7
+    wet = mul(svf(white(t, 941), lambda f: 700 - 400 * f, 1.5, "bp"), env_lin(t, [(0, 0), (0.02, 1), (0.25, 0.4), (0.7, 0)]))
+    drops = scatter(0.5, 18, lambda r: (mul(osc(r.uniform(300, 800), 0.05, f_end=r.uniform(900, 1500)), env_ad(0.05, 0.002, 0.012)), r.uniform(0.1, 0.3)), 942)
+    return mix((thump(110, 60, 0.25, 0.04, 600, 0.6, 943), 0, 0.6), (wet, 0, 0.9), (drops, 0.05, 0.6))
+
+
+def scratch_off():
+    t = 0.6
+    s = svf(white(t, 951), lambda f: 3000 + 1500 * math.sin(TAU * 3 * f), 1.2, "bp")
+    am = [0.4 + 0.6 * abs(math.sin(TAU * 6 * i / SR)) for i in range(N(t))]
+    return fade(mul(s, am), 0.03, 0.06)
+
+
+def ticket_tear():
+    t = 0.45
+    rip = svf(white(t, 961), lambda f: 2500 + 2500 * f, 1.0, "bp")
+    perf = [0.3 + 0.7 * (1 if math.sin(TAU * 60 * i / SR) > 0.3 else 0) for i in range(N(t))]
+    return mul(mul(rip, perf), env_lin(t, [(0, 0), (0.02, 1), (0.35, 0.8), (0.45, 0)]))
+
+
+def win_ding():
+    out = silence(1.6)
+    for j, m in enumerate((79, 84, 88)):
+        add(out, bell_note(m, 1.2, 0.5), j * 0.11)
+    return reverb(out, 0.2, 0.75, 0.4, 0.4)
+
+
+def receipt_print():
+    t = 1.3
+    buzz = mul(bp(osc(220, t, "square"), 1800, 1.2), [0.5 + 0.5 * (1 if (i // N(0.035)) % 2 else 0) for i in range(N(t))])
+    buzz = mul(buzz, env_lin(t, [(0, 0), (0.02, 1), (1.0, 1), (1.05, 0), (1.3, 0)]))
+    tear = mul(bp(white(0.2, 971), 3500, 1.0), env_lin(0.2, [(0, 0), (0.02, 1), (0.2, 0)]))
+    return mix((buzz, 0, 0.35), (tear, 1.08, 0.5))
+
+
+def ice_bag():
+    t = 0.9
+    thud = thump(120, 60, 0.4, 0.06, 900, 0.8, 981)
+    cubes = scatter(0.5, 30, lambda r: (modal(r.uniform(1800, 4200), 0.12, [(1, 1, 0.02), (2.1, 0.4, 0.01)], seed=r.randint(0, 999)), r.uniform(0.1, 0.4)), 982)
+    crinkle = mul(hp(white(0.4, 983), 3000), env_lin(0.4, [(0, 0), (0.03, 0.4), (0.4, 0)]))
+    return mix((thud, 0, 1.0), (cubes, 0.01, 0.7), (crinkle, 0, 0.4))
+
+
+def ice_rattle():
+    return scatter(0.8, 45, lambda r: (modal(r.uniform(1500, 4500), 0.1, [(1, 1, 0.015), (2.3, 0.4, 0.008)], seed=r.randint(0, 999)), r.uniform(0.1, 0.4)), 991)
+
+
+def sizzle():
+    t = 2.0
+    crackle = scatter(t, 160, lambda r: (click(r.uniform(2500, 7000), 2, 0.012, 0.0015, r.randint(0, 9999)), r.uniform(0.1, 0.6)), 1001)
+    hiss = bp(white(t, 1002), 5000, 0.5)
+    return fade(mix((crackle, 0, 0.8), (hiss, 0, 0.12)), 0.1, 0.2)
+
+
+def trash_bin():
+    return mix((thump(130, 70, 0.4, 0.05, 1600, 0.8, 1011), 0, 1.0), (modal(380, 0.6, METAL[:4], seed=1012), 0, 0.25),
+               (scatter(0.3, 8, lambda r: (click(r.uniform(1500, 3500), 2, 0.03, 0.004, r.randint(0, 999)), r.uniform(0.1, 0.4)), 1013), 0.03, 0.6))
+
+
+def hand_truck():
+    t = 1.6
+    roll = lp(white(t, 1021), 300)
+    rattle = scatter(t, 40, lambda r: (click(r.uniform(1200, 2600), 3, 0.03, 0.004, r.randint(0, 999)), r.uniform(0.1, 0.35)), 1022)
+    squeak = mul(osc(1700, t, f_end=1900, vib=0.02, vib_rate=3), [max(0.0, math.sin(TAU * 1.6 * i / SR)) ** 4 for i in range(N(t))])
+    return fade(mix((roll, 0, 1.0), (rattle, 0, 0.6), (squeak, 0, 0.05)), 0.1, 0.2)
+
+
+def clipboard():
+    t = 0.9
+    scrib = svf(white(t, 1031), lambda f: 2500 + 1200 * math.sin(TAU * 5 * f), 2.5, "bp")
+    am = [abs(math.sin(TAU * 4.5 * i / SR)) for i in range(N(t))]
+    return mix((mul(scrib, am), 0, 0.5), (click(2000, 2, 0.04, 0.006, 1032), 0.85, 0.5))
+
+
+def raccoon():
+    t = 1.2
+    out = silence(t)
+    rnd = random.Random(1041)
+    at = 0.0
+    while at < 0.95:
+        d = rnd.uniform(0.04, 0.09)
+        f = rnd.uniform(1400, 2600)
+        ch = vocal(f, f * rnd.uniform(0.7, 1.3), d, [(2800, 4, 1.0), (4200, 5, 0.5)], 0.3, rnd.randint(0, 999), 0.08)
+        add(out, mul(ch, env_lin(d, [(0, 0), (0.005, 1), (d, 0)])), at, rnd.uniform(0.5, 1.0))
+        at += d + rnd.uniform(0.01, 0.07)
+    return out
+
+
+def raccoon_crash():
+    boxes = mix((thump(120, 55, 0.5, 0.07, 800, 0.8, 1051), 0, 1.0), (thump(150, 70, 0.4, 0.05, 900, 0.7, 1052), 0.18, 0.8),
+                (thump(100, 50, 0.4, 0.06, 700, 0.7, 1053), 0.4, 0.7))
+    cans = scatter(1.0, 14, lambda r: (modal(r.uniform(900, 2400), 0.3, METAL[:3], seed=r.randint(0, 999)), r.uniform(0.05, 0.2)), 1054,
+                   lambda r: r.uniform(0.1, 1.0))
+    return mix((boxes, 0, 1.0), (cans, 0, 0.6), (raccoon(), 0.7, 0.5))
+
+
+def truck_beep():
+    t = 0.62
+    b = mul(osc(1040, 0.3, "square"), env_lin(0.3, [(0, 0), (0.005, 1), (0.29, 1), (0.3, 0)]))
+    return pad_to(reverb(lp(b, 2500), 0.25, 0.7, 0.4, 0.3), t)
+
+
+def text_buzz():
+    out = silence(0.8)
+    bz = mul(lp(osc(170, 0.22, "square"), 600), env_lin(0.22, [(0, 0), (0.01, 1), (0.2, 1), (0.22, 0)]))
+    add(out, bz, 0, 0.8)
+    add(out, bz, 0.32, 0.8)
+    return out
+
+
+# --- radio beds (one-shots ~10 s, the radio re-triggers them) --------------------
+
+def _radio_fx(sig, seed):
+    s = bp(sig, 1500, 0.55)
+    hiss = bp(white(len(s) / SR, seed), 2500, 0.6)
+    crack = [random.Random(seed + i).uniform(-1, 1) if (i * 7919 + seed) % 2203 == 0 else 0.0 for i in range(len(s))]
+    return softclip([x + h * 0.03 + c * 0.2 for x, h, c in zip(s, hiss, crack)], 1.6)
+
+
+def radio_oldies():
+    t = 10.0
+    out = silence(t)
+    prog = [(48, [60, 64, 67]), (45, [60, 64, 69]), (41, [60, 65, 69]), (43, [59, 62, 67])]
+    beat = 0.5
+    for bar in range(5):
+        root, tri = prog[bar % 4]
+        b0 = bar * 4 * beat
+        for k in range(4):
+            add(out, piano(root - 12 if k % 2 == 0 else root - 5, 0.6, 0.4), b0 + k * beat)
+            if k % 2 == 1:
+                for m in tri:
+                    add(out, epiano(m, 0.45, 0.18), b0 + k * beat + 0.25)
+            add(out, hat(1100 + bar * 4 + k, 0.03), b0 + k * beat + 0.25, 0.08)
+        mel = [tri[2] + 12, tri[1] + 12, tri[2] + 12, tri[0] + 12]
+        for k, m in enumerate(mel):
+            add(out, epiano(m, 0.9, 0.22), b0 + k * beat * (2 if k else 1))
+    out = reverb(out, 0.25, 0.8, 0.4, 0.4)[:N(t)]
+    return fade(_radio_fx(out, 1101), 0.3, 0.6)
+
+
+def radio_talk():
+    """Quiet late-night talk-show bed: soft pad under the host, lots of air."""
+    t = 10.0
+    p = pad([45, 52, 57, 60], 9.0, 2.0, 1.0, 700, 0.06, seed=1111, shape="tri")
+    out = pad_to(p, t)
+    add(out, lp(white(t, 1112), 300), 0, 0.03)
+    return fade(_radio_fx(out, 1113), 0.5, 1.0)
+
+
+def radio_static():
+    t = 6.0
+    s = svf(white(t, 1121), lambda f: 1800 + 900 * math.sin(TAU * 1.5 * f), 0.7, "bp")
+    am = [0.6 + 0.4 * math.sin(TAU * 0.7 * i / SR) * math.sin(TAU * 3.1 * i / SR) for i in range(N(t))]
+    ghost = mul(osc(660, t, vib=0.02, vib_rate=0.4), env_lin(t, [(0, 0), (2.5, 0), (3.2, 0.05), (4.0, 0)]))
+    return fade(mix((mul(s, am), 0, 0.7), (ghost, 0, 1.0)), 0.2, 0.4)
+
+
+def radio_tune():
+    t = 0.7
+    sweep = osc(400, t, "sine", f_end=3200)
+    s = svf(white(t, 1131), lambda f: 800 + 2500 * f, 2.0, "bp")
+    return mix((mul(s, env_lin(t, [(0, 0), (0.05, 1), (0.6, 0.8), (0.7, 0)])), 0, 0.7),
+               (mul(sweep, env_lin(t, [(0, 0), (0.3, 0.1), (0.7, 0)])), 0, 1.0))
+
+
+def _music_box(melody, step, t, seed):
+    out = silence(t)
+    tine = [(1.0, 1.0, 0.7), (3.0, 0.25, 0.2), (5.9, 0.1, 0.08)]
+    for k, m in enumerate(melody):
+        if m:
+            add(out, modal(mtof(m), 1.6, tine, seed=seed + k), k * step, 0.35)
+    return reverb(out, 0.35, 0.85, 0.3, 0.8)[:N(t)]
+
+
+LULLABY = [72, 76, 79, 76, 72, 0, 74, 77, 81, 77, 74, 0, 72, 76, 79, 84, 83, 79, 77, 74, 72, 0, 0, 0]
+
+
+def radio_lullaby():
+    """The station that only exists after hours: a music box, slightly too slow, drifting."""
+    t = 12.0
+    mb = _music_box(LULLABY, 0.46, t, 1141)
+    # slow pitch drift: resample with a wobbling read speed
+    n = N(t)
+    out = [0.0] * n
+    pos = 0.0
+    for i in range(n):
+        j = int(pos)
+        if j + 1 >= len(mb):
+            break
+        fr = pos - j
+        out[i] = mb[j] * (1 - fr) + mb[j + 1] * fr
+        pos += 0.97 + 0.02 * math.sin(TAU * 0.23 * i / SR)
+    return fade(_radio_fx(out, 1142), 0.4, 0.8)
+
+
+def music_box():
+    return fade(_music_box(LULLABY[:12], 0.42, 5.6, 1151), 0.01, 0.5)
+
+
+# --- anomaly / dread ---------------------------------------------------------------
+
+def snap_back():
+    """Put-back sting: a reversed swell that snaps shut, a light-tube flicker, a low thud."""
+    t = 1.6
+    swell = mul(svf(white(0.9, 1161), lambda f: 300 * (12 ** f), 3.0, "bp"), env_lin(0.9, [(0, 0), (0.85, 1), (0.9, 0)]))
+    tone = mul(osc(110, 0.9, "saw", f_end=220), env_lin(0.9, [(0, 0), (0.85, 0.5), (0.9, 0)]))
+    snap = mix((thump(90, 40, 0.6, 0.1, 2500, 0.9, 1162), 0, 1.0), (click(3000, 1.5, 0.05, 0.006, 1163), 0, 0.8))
+    buzz = light_buzz_flicker()[:N(0.6)]
+    return mix((swell, 0, 0.5), (lp(tone, 900), 0, 0.3), (snap, 0.9, 1.0), (buzz, 0.92, 0.4))
+
+
+def anomaly_appear():
+    t = 3.0
+    lo = mul(osc(41, t, f_end=38), env_lin(t, [(0, 0), (1.5, 1), (3.0, 0)]))
+    air = mul(svf(white(t, 1171), lambda f: 200 + 500 * math.sin(math.pi * f), 4, "bp"), env_lin(t, [(0, 0), (1.5, 0.6), (3.0, 0)]))
+    return reverb(mix((lo, 0, 0.8), (air, 0, 0.5)), 0.4, 0.86, 0.4, 0.8)
+
+
+def whisper():
+    """Breathy formant noise shaped like syllables (no words)."""
+    t = 1.8
+    out = silence(t)
+    rnd = random.Random(1181)
+    at = 0.05
+    while at < 1.5:
+        d = rnd.uniform(0.12, 0.28)
+        f1, f2 = rnd.choice(((700, 1200), (400, 2000), (300, 900), (600, 1700)))
+        n = white(d, rnd.randint(0, 9999))
+        syl = mix((bp(n, f1, 6), 0, 1.0), (bp(n, f2, 8), 0, 0.7), (hp(n, 4000), 0, 0.25 if rnd.random() < 0.4 else 0.05))
+        add(out, mul(syl, env_lin(d, [(0, 0), (d * 0.3, 1), (d, 0)])), at, 1.0)
+        at += d + rnd.uniform(0.02, 0.12)
+    return reverb(out, 0.35, 0.82, 0.4, 0.6)
+
+
+def kid_laugh():
+    t = 1.6
+    out = silence(t)
+    rnd = random.Random(1191)
+    at = 0.05
+    f = 520
+    for k in range(6):
+        d = 0.11
+        v = vocal(f, f * 0.92, d, [(1000, 5, 1.0), (1800, 6, 0.6), (3100, 8, 0.3)], 0.4, rnd.randint(0, 999), 0.03)
+        add(out, mul(v, env_lin(d, [(0, 0), (0.02, 1), (d, 0)])), at, 1.0 - k * 0.1)
+        at += d + 0.06
+        f *= 0.96
+    out = lp(out, 2200)                       # far away, through a wall
+    return reverb(out, 0.5, 0.87, 0.4, 0.9)
+
+
+def cam_reboot():
+    t = 2.2
+    down = mul(osc(9000, 0.6, f_end=200), env_lin(0.6, [(0, 0.05), (0.6, 0)]))
+    clk = click(2500, 2, 0.04, 0.006, 1201)
+    whine = mul(osc(200, 1.2, f_end=9200), env_lin(1.2, [(0, 0), (1.2, 0.05)]))
+    static = mul(bp(white(0.4, 1202), 3000, 0.4), env_lin(0.4, [(0, 0), (0.02, 1), (0.4, 0)]))
+    return mix((down, 0, 1.0), (clk, 0.6, 0.8), (whine, 0.8, 1.0), (static, 1.8, 0.6))
+
+
+def static_burst():
+    t = 0.6
+    return mul(bp(white(t, 1211), 2600, 0.35), env_lin(t, [(0, 0), (0.01, 1), (0.4, 0.7), (0.6, 0)]))
+
+
+def blink():
+    t = 0.8
+    wh = mul(svf(white(t, 1221), lambda f: 1500 - 1200 * math.sin(math.pi * f), 1.0, "lp"), env_lin(t, [(0, 0), (0.3, 1), (0.8, 0)]))
+    thud = thump(55, 40, 0.5, 0.15, 300, 0.2, 1222)
+    return mix((wh, 0, 0.5), (thud, 0.25, 0.6))
+
+
 # name -> (generator, peak)
 SFX = {
     "step_tile1": (lambda: step_tile(1), 0.55),
@@ -1133,6 +1553,50 @@ SFX = {
     "radio_on": (radio_on, 0.5),
     "radio_off": (radio_off, 0.5),
     "spill": (spill, 0.7),
+    # round 3 (STORY+AUDIO): road, jobs, radio, anomalies
+    "car_pass": (car_pass, 0.8),
+    "truck_pass": (truck_pass, 0.9),
+    "car_idle": (car_idle, 0.55),
+    "car_start": (car_start, 0.7),
+    "car_horn": (car_horn, 0.75),
+    "car_brake": (car_brake, 0.6),
+    "pump_handle": (pump_handle, 0.6),
+    "pump_run": (pump_run, 0.45),
+    "toilet_flush": (toilet_flush, 0.75),
+    "plunger": (plunger, 0.7),
+    "spray": (spray, 0.5),
+    "wipe": (wipe, 0.45),
+    "broom": (broom, 0.5),
+    "squeegee": (squeegee, 0.55),
+    "glass_break": (glass_break, 0.9),
+    "splat": (splat, 0.7),
+    "scratch_off": (scratch_off, 0.45),
+    "ticket_tear": (ticket_tear, 0.5),
+    "win_ding": (win_ding, 0.6),
+    "receipt_print": (receipt_print, 0.5),
+    "ice_bag": (ice_bag, 0.75),
+    "ice_rattle": (ice_rattle, 0.55),
+    "sizzle": (sizzle, 0.4),
+    "trash_bin": (trash_bin, 0.75),
+    "hand_truck": (hand_truck, 0.55),
+    "clipboard": (clipboard, 0.45),
+    "raccoon": (raccoon, 0.6),
+    "raccoon_crash": (raccoon_crash, 0.85),
+    "text_buzz": (text_buzz, 0.5),
+    "truck_beep": (truck_beep, 0.5),
+    "radio_oldies": (radio_oldies, 0.5),
+    "radio_talk": (radio_talk, 0.35),
+    "radio_static": (radio_static, 0.4),
+    "radio_tune": (radio_tune, 0.45),
+    "radio_lullaby": (radio_lullaby, 0.5),
+    "music_box": (music_box, 0.55),
+    "snap_back": (snap_back, 0.9),
+    "anomaly_appear": (anomaly_appear, 0.6),
+    "whisper": (whisper, 0.55),
+    "kid_laugh": (kid_laugh, 0.5),
+    "cam_reboot": (cam_reboot, 0.55),
+    "static_burst": (static_burst, 0.6),
+    "blink": (blink, 0.55),
 }
 
 
@@ -1341,8 +1805,36 @@ def amb_blackout():
     return lo.finish()
 
 
-AMB = {"store": amb_store, "rain": amb_rain, "blackout": amb_blackout}
-AMB_LEN = {"store": 12, "rain": 14, "blackout": 15}
+def amb_road():
+    """Out front by Route 9: rain on asphalt, gutter runoff, a far car every few seconds."""
+    lo = Loop(16)
+    lo.add_full(_rain_layer(lo, 1300, density=40, wash=1.1, drops=0.7))
+    runoff = lo.svf(lo.noise(1310), 1 / 8, 500, 900, 2.0, "bp")
+    lo.add_full(runoff, 0.06)
+    for j, at in enumerate((2.5, 10.5)):
+        far = lp(doppler_pass(5.0, 30 + 6 * j, 1320 + j), 1200)
+        lo.place(far, at, 0.25)
+    return lo.finish()
+
+
+def amb_whisper():
+    """Dread bed: low drone, breathing air, whispers (audio.py fades it in from `dread`)."""
+    lo = Loop(18)
+    for m, a in ((31, 0.10), (38, 0.05), (43.3, 0.03)):
+        lo.add_full(lp(lo.osc(mtof(m), "saw"), 220), a)
+    air = lo.svf(lo.noise(1330), 1 / 6, 250, 700, 5, "bp")
+    breath = lo.lfo(1 / 4.5, 0.0, 0.0, 1.0)
+    lo.add_full([a * b * b * 0.12 for a, b in zip(air, breath)])
+    w = whisper()
+    for j, at in enumerate((1.3, 6.1, 9.8, 14.4)):
+        lo.place(w[::1] if j % 2 == 0 else list(reversed(w)), at, 0.18)
+    lo.place(kid_laugh(), 12.0, 0.05)
+    lo.buf = reverb(lo.buf, 0.4, 0.88, 0.35, 0.0)[:lo.n]
+    return lo.finish()
+
+
+AMB = {"store": amb_store, "rain": amb_rain, "blackout": amb_blackout, "road": amb_road, "whisper": amb_whisper}
+AMB_LEN = {"store": 12, "rain": 14, "blackout": 15, "road": 16, "whisper": 18}
 
 
 def make_amb(name):
@@ -1531,6 +2023,16 @@ VOICES = {
     "gil":   dict(voice="Rocko (English (US))", rate=200, pitch=1.05, fx="dry"),
     "cop":   dict(voice="Eddy (English (US))", rate=170, pitch=0.9, fx="dry"),
     "radio": dict(voice="Shelley (English (US))", rate=180, pitch=1.0, fx="radio"),
+    # round 3 speakers (one stable voice each)
+    "caller":  dict(voice="Grandpa (English (US))", rate=132, pitch=0.9, fx="radio"),   # the dad on Night Line
+    "kid":     dict(voice="Junior", rate=150, pitch=1.12, fx="radio"),                  # the act-3 station
+    "karen":   dict(voice="Samantha (English (US))", rate=195, pitch=1.0, fx="dry"),
+    "trucker": dict(voice="Ralph", rate=160, pitch=0.95, fx="dry"),
+    "teen":    dict(voice="Junior", rate=185, pitch=0.97, fx="dry"),
+    "drunk":   dict(voice="Fred", rate=135, pitch=0.93, fx="dry"),
+    "nurse":   dict(voice="Kathy", rate=170, pitch=1.0, fx="dry"),
+    "trooper": dict(voice="Eddy (English (US))", rate=165, pitch=0.85, fx="dry"),
+    "robot":   dict(voice="Fred", rate=190, pitch=1.0, fx="phone"),
 }
 CUSTOMER_POOL = [
     dict(voice="Sandy (English (US))", rate=180, pitch=1.0, fx="dry"),
@@ -1555,6 +2057,10 @@ def voice_for(lid, speaker):
     spk = speaker.lower()
     if spk in VOICES:
         v = dict(VOICES[spk])
+    elif spk.startswith("phone_"):
+        # anyone heard through the store phone (spam calls, wrong numbers): stable voice, phone EQ
+        v = dict(CUSTOMER_POOL[int(hashlib.md5(spk.encode()).hexdigest(), 16) % len(CUSTOMER_POOL)])
+        v["fx"] = "phone"
     else:
         # customers & unknown speakers: a stable pick from the pool per speaker+id prefix
         key = spk + ":" + lid

@@ -44,7 +44,7 @@ def player_init():
 
 def player_update():
     global px, py, pz, yaw, pitch, cam_x, cam_y, cam_z, cam_yaw, horizon
-    global moving, running, crouching, noise, pl_bob, pl_speed, pl_vz, pl_jz, airborne, pl_step
+    global moving, running, crouching, noise, pl_bob, pl_speed, pl_vz, pl_jz, airborne, pl_step, tele_count, tele_last
     sens = set_sens / 50
     # --- look: arrow keys ---
     if key_pressed("left arrow"):
@@ -84,6 +84,14 @@ def player_update():
             px += mvx
         if walkable(px, py + mvy, RADIUS):
             py += mvy
+    # --- round 3: loop-hallway teleport zones (engine teleport_zone) ---
+    for z in range(len(tz_on)):
+        if tz_on[z] == 1 and px >= tz_x0[z] and px <= tz_x1[z] and py >= tz_y0[z] and py <= tz_y1[z]:
+            if walkable(px + tz_dx[z], py + tz_dy[z], RADIUS) == 1:
+                px += tz_dx[z]
+                py += tz_dy[z]
+                tele_count += 1
+                tele_last = z
     # --- jump: simple ballistic hop, lands back on the floor ---
     noise = 0
     if airborne == 0 and key_pressed("space") and crouching == 0:

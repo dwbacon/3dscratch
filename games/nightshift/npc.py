@@ -32,11 +32,13 @@ office 2, restroom 3, back exit 4); see npc_door_of.
 """
 
 from world import *
-from models import MODEL_SOLID
+from models import MODEL_SOLID, MODEL_COUNT, N_KINDS
+from kinds3 import *
 from models_place import *
 from engine import *
 from audio import *
 from script_lines import *
+from customers import *        # round 3: personalities + checkout POV (CUSTOMERS)
 
 # object kinds (DESIGN.md section 5), prefixed to avoid clashing with other modules
 NPC_K_CUSTOMER = 0
@@ -46,7 +48,72 @@ NPC_K_COP = 3
 NPC_K_CAR = 14
 NPC_GIL = 99
 
-NPC_MAX = 10
+NPC_MAX = 12
+
+
+# ---- round 3 (CUSTOMERS): fallback stubs for functions other agents own -----------------
+# npc.py is imported before tasks/story/traffic/jobs in game.py and the compiler keeps the
+# LAST definition of a function, so the real ones (in modules imported later) win.
+# Never stub functions of world/engine/player/font/ui/audio here (they come earlier).
+def traffic_request_car():
+    return 0
+
+
+def traffic_customer_done(car_id):
+    pass
+
+
+def traffic_customer_lost(car_id):
+    pass
+
+
+def traffic_delivery_done():
+    pass
+
+
+def traffic_car_pump(car_id):
+    return -1
+
+
+def traffic_owed(car_id):
+    return 0
+
+
+def pump_authorize(pump, cents):
+    pass
+
+
+def jobs_spawn_mess(kind, x, y):
+    if kind == 3:
+        add_decal(x, y, 0.35, 0x7A7A2A, 80)
+
+
+def jobs_misplaced_item(x, y):
+    pass
+
+
+def jobs_window_break():
+    pass
+
+
+def jobs_checkout_done():
+    pass
+
+
+def story_event(name, value):
+    pass
+
+
+def director_can_spawn(cost):
+    return 1
+
+
+def an_job_blocked(what):
+    return 0
+
+
+# person kinds the player can hit (index = kind 0..199): customers, builds, round-3 people
+NPC_PERSON_KIND = [1 if k in (0, 1, 3, 21, 22, 23, 24) or 140 <= k <= 146 else 0 for k in range(200)]
 NCELL = MAP_W * MAP_H
 NPC_SLOTS = 32                       # flow-field cache; slot 0 = dynamic (toward the player)
 # walkable for people: open map cells, minus the cells under solid decor (ice chest,
@@ -56,6 +123,7 @@ NPC_WALK = [0 if SOLID[i] == 1 else
                        (ENVP_X[e] - (i % MAP_W + 0.5) * CELL) ** 2 + (ENVP_Y[e] - (i // MAP_W + 0.5) * CELL) ** 2
                        < MODEL_SOLID[ENVP_K[e]] ** 2]) > 0 else 1)
             for i in range(MAP_W * MAP_H)]
+NPC_WALK_DECOR = [1 if SOLID[i] == 1 else NPC_WALK[i] for i in range(MAP_W * MAP_H)]   # decor only (SOLID checked live)
 NPC_FRONTCELL = [1 if TYPE[i] == LEGEND.index("D") else 0 for i in range(MAP_W * MAP_H)]
 # sight blockers: tall things, except glass (windows, front door); interior doors are checked live
 NPC_OPAQUE = [1 if LO[i] >= 1.5 and TYPE[i] != LEGEND.index("G") and TYPE[i] != LEGEND.index("D") else 0 for i in range(MAP_W * MAP_H)]
@@ -116,10 +184,12 @@ ST_R_FORCE = 27
 ST_R_CALMED = 28
 ST_R_CAUGHT = 29
 ST_STARE = 30
+ST_C_FIRST = 40                      # 40+: customers.py states (cust_update_state)
 NPC_ST_NAMES = ["free", "car_in", "to_door", "enter", "browse_go", "browse", "queue_go", "queue_wait",
                 "pay", "leave_in", "leave_out", "to_car", "car_out", "walk_off", "flinch", "flee", "fight",
                 "gil_pace", "gil_bang", "gil_calm", "glimpse", "glimpse_esc", "patrol", "look", "investigate",
-                "chase", "search", "force_door", "calmed", "caught", "stare"]
+                "chase", "search", "force_door", "calmed", "caught", "stare", "", "", "", "", "", "", "", "", "",
+                "c_go", "c_wait", "c_talk", "c_rattle", "c_throw", "c_home"]
 
 # places (meters, derived from cells so they follow CELL)
 NPC_DOOR_OUT_X = SPOT_FRONT_DOOR_X
@@ -234,6 +304,25 @@ def npc_init():
     npc_sk = []
     npc_sa = []
     npc_pump_used = [0, 0, 0, 0]
+    # round 3 (CUSTOMERS): personality and per-NPC flags (see customers.py)
+    global npc_pers, npc_var, npc_mood, npc_req, npc_stealing, npc_facev, npc_dbl, npc_carid
+    global npc_hx, npc_hy, npc_ev, npc_prepay, npc_map_seen, npc_wgrid
+    npc_pers = [0] * NPC_MAX
+    npc_var = [0] * NPC_MAX
+    npc_mood = [0] * NPC_MAX
+    npc_req = [-1] * NPC_MAX
+    npc_stealing = [0] * NPC_MAX
+    npc_facev = [0] * NPC_MAX
+    npc_dbl = [0] * NPC_MAX
+    npc_carid = [-1] * NPC_MAX
+    npc_hx = [0] * NPC_MAX
+    npc_hy = [0] * NPC_MAX
+    npc_ev = [0] * NPC_MAX
+    npc_prepay = [0] * NPC_MAX
+    npc_wgrid = [0] * NCELL
+    for c in range(NCELL):
+        npc_wgrid[c] = NPC_WALK[c]
+    npc_map_seen = map_version
     npc_fcell = [-1] * NPC_SLOTS
     npc_fd = [-1] * (NPC_SLOTS * NCELL)
     npc_bq = [0] * NCELL
@@ -241,6 +330,17 @@ def npc_init():
     npc_door_of = [-1] * NCELL
     for c in range(NCELL):
         npc_door_of[c] = DOOR_ID[c]
+    cust_init()
+
+
+def npc_rebuild_walk():
+    """WORLD changed the map (map_version): walk grid from the live SOLID list + decor, drop cached fields."""
+    global npc_map_seen
+    npc_map_seen = map_version
+    for c in range(NCELL):
+        npc_wgrid[c] = NPC_WALK_DECOR[c] if m_solid[c] == 0 else 0
+    for s in range(NPC_SLOTS):
+        npc_fcell[s] = -2
 
 
 # ------------------------------------------------------------------ helpers
@@ -264,6 +364,14 @@ def npc_say(line_id, force):
         if force == 1 or npc_line_cd <= 0:
             play_line(line_id)
             npc_line_cd = 5
+
+
+def npc_say_n(n, line_id, force):
+    """npc_say for NPC n: a wrong-faced customer only ever repeats one line."""
+    if npc_facev[n] > 0:
+        npc_say("cust3_wrong_1", force)
+    else:
+        npc_say(line_id, force)
 
 
 def npc_sfx(n, name):
@@ -341,7 +449,7 @@ def npc_snap(c):
     """nearest walkable cell to c (c itself if walkable)."""
     if c < 0:
         return -1
-    if NPC_WALK[c] == 1:
+    if npc_wgrid[c] == 1:
         return c
     snap_cx = c % MAP_W
     snap_cy = math.floor(c / MAP_W)
@@ -350,7 +458,7 @@ def npc_snap(c):
             snap_nx = snap_cx + NPC_DX[k] * r
             snap_ny = snap_cy + NPC_DY[k] * r
             if snap_nx >= 0 and snap_ny >= 0 and snap_nx < MAP_W and snap_ny < MAP_H:
-                if NPC_WALK[snap_ny * MAP_W + snap_nx] == 1:
+                if npc_wgrid[snap_ny * MAP_W + snap_nx] == 1:
                     return snap_ny * MAP_W + snap_nx
     return -1
 
@@ -376,28 +484,28 @@ def npc_bfs(slot, tcell):
         bfs_cx = bfs_c % MAP_W
         if bfs_cx > 0:
             bfs_m = bfs_c - 1
-            if NPC_WALK[bfs_m] == 1:
+            if npc_wgrid[bfs_m] == 1:
                 if npc_fd[bfs_base + bfs_m] == -1:
                     npc_fd[bfs_base + bfs_m] = bfs_d
                     npc_bq[bfs_tail] = bfs_m
                     bfs_tail += 1
         if bfs_cx < MAP_W - 1:
             bfs_m = bfs_c + 1
-            if NPC_WALK[bfs_m] == 1:
+            if npc_wgrid[bfs_m] == 1:
                 if npc_fd[bfs_base + bfs_m] == -1:
                     npc_fd[bfs_base + bfs_m] = bfs_d
                     npc_bq[bfs_tail] = bfs_m
                     bfs_tail += 1
         if bfs_c >= MAP_W:
             bfs_m = bfs_c - MAP_W
-            if NPC_WALK[bfs_m] == 1:
+            if npc_wgrid[bfs_m] == 1:
                 if npc_fd[bfs_base + bfs_m] == -1:
                     npc_fd[bfs_base + bfs_m] = bfs_d
                     npc_bq[bfs_tail] = bfs_m
                     bfs_tail += 1
         if bfs_c < NCELL - MAP_W:
             bfs_m = bfs_c + MAP_W
-            if NPC_WALK[bfs_m] == 1:
+            if npc_wgrid[bfs_m] == 1:
                 if npc_fd[bfs_base + bfs_m] == -1:
                     npc_fd[bfs_base + bfs_m] = bfs_d
                     npc_bq[bfs_tail] = bfs_m
@@ -477,7 +585,7 @@ def npc_move_toward(n, ax, ay, speed, final):
     move_toward_c0 = npc_cell(move_toward_x, move_toward_y)
     move_toward_inside = 1
     if move_toward_c0 >= 0:
-        move_toward_inside = NPC_WALK[move_toward_c0]
+        move_toward_inside = npc_wgrid[move_toward_c0]
     move_toward_c = npc_cell(move_toward_nx, move_toward_ny)
     if move_toward_inside == 0 or move_toward_c < 0:
         # outside the map / inside a solid cell (car door, spawn spot): just walk
@@ -486,10 +594,10 @@ def npc_move_toward(n, ax, ay, speed, final):
     elif npc_blk[n] > NPC_BLOCK_GHOST:
         # stuck against a person or a prop for a while: grid-only (walk through them)
         npc_blk[n] = npc_blk[n] - dt * 3
-        if NPC_WALK[move_toward_c] == 1:
+        if npc_wgrid[move_toward_c] == 1:
             obj_x[move_toward_o] = move_toward_nx
             obj_y[move_toward_o] = move_toward_ny
-    elif NPC_WALK[move_toward_c] == 1 and walkable_ex(move_toward_nx, move_toward_ny, NPC_RADIUS, move_toward_o) == 1:
+    elif npc_wgrid[move_toward_c] == 1 and walkable_ex(move_toward_nx, move_toward_ny, NPC_RADIUS, move_toward_o) == 1:
         obj_x[move_toward_o] = move_toward_nx
         obj_y[move_toward_o] = move_toward_ny
         npc_blk[n] = max(0, npc_blk[n] - dt)
@@ -498,13 +606,13 @@ def npc_move_toward(n, ax, ay, speed, final):
         move_toward_c = npc_cell(move_toward_nx, move_toward_y)
         # slide along one axis (only counts if that axis actually moves us)
         if abs(move_toward_nx - move_toward_x) > 0.002:
-            if move_toward_c >= 0 and NPC_WALK[move_toward_c] == 1:
+            if move_toward_c >= 0 and npc_wgrid[move_toward_c] == 1:
                 if walkable_ex(move_toward_nx, move_toward_y, NPC_RADIUS, move_toward_o) == 1:
                     obj_x[move_toward_o] = move_toward_nx
                     move_toward_moved = 1
         if move_toward_moved == 0 and abs(move_toward_ny - move_toward_y) > 0.002:
             move_toward_c = npc_cell(move_toward_x, move_toward_ny)
-            if move_toward_c >= 0 and NPC_WALK[move_toward_c] == 1:
+            if move_toward_c >= 0 and npc_wgrid[move_toward_c] == 1:
                 if walkable_ex(move_toward_x, move_toward_ny, NPC_RADIUS, move_toward_o) == 1:
                     obj_y[move_toward_o] = move_toward_ny
                     move_toward_moved = 1
@@ -512,6 +620,15 @@ def npc_move_toward(n, ax, ay, speed, final):
             npc_blk[n] = npc_blk[n] + dt
             if npc_blk[n] > NPC_BLOCK_GHOST:
                 npc_blk[n] = 2.0        # walk through for ~0.4 s
+    if npc_pers[n] == P_DRUNK:
+        # wobbly walk: sway sideways (only onto walkable cells) and stagger the heading
+        move_toward_w = sind(npc_ph[n] * 0.45) * 0.55 * dt
+        move_toward_c = npc_cell(obj_x[move_toward_o] - move_toward_dy / move_toward_dist * move_toward_w,
+                                 obj_y[move_toward_o] + move_toward_dx / move_toward_dist * move_toward_w)
+        if move_toward_c >= 0 and npc_wgrid[move_toward_c] == 1:
+            obj_x[move_toward_o] = obj_x[move_toward_o] - move_toward_dy / move_toward_dist * move_toward_w
+            obj_y[move_toward_o] = obj_y[move_toward_o] + move_toward_dx / move_toward_dist * move_toward_w
+        move_toward_dx = move_toward_dx + sind(npc_ph[n] * 0.3) * move_toward_dist * 0.5
     npc_turn(move_toward_o, atan2d(move_toward_dy, move_toward_dx), 540)
     npc_ph[n] = npc_ph[n] + speed * dt * 277
     obj_anim[move_toward_o] = sind(npc_ph[n])
@@ -666,6 +783,20 @@ def npc_new(role, kind, x, y, yaw):
     npc_vis_t[new_n] = 0
     npc_near[new_n] = 0
     npc_blk[new_n] = 0
+    npc_pers[new_n] = 0
+    npc_var[new_n] = 0
+    npc_mood[new_n] = random.randint(0, 2)
+    npc_req[new_n] = -1
+    npc_stealing[new_n] = 0
+    npc_facev[new_n] = 0
+    npc_dbl[new_n] = 0
+    npc_carid[new_n] = -1
+    npc_hx[new_n] = x
+    npc_hy[new_n] = y
+    npc_ev[new_n] = 0
+    npc_prepay[new_n] = 0
+    if cust_faces_all > 0 and role == R_CUST:
+        npc_set_face(new_o, cust_faces_all)
     return new_n
 
 
@@ -676,6 +807,11 @@ def npc_remove(n):
     if remove_o < 0:
         return
     npc_dequeue(n)
+    if npc_carid[n] >= 0:
+        traffic_customer_lost(npc_carid[n])     # driver gone (dead, arrested, cleared): car stays
+        npc_carid[n] = -1
+    if cust_co_n == n:
+        cust_pov_close()
     if obj_k[remove_o] != NPC_K_BODY:
         free_obj(remove_o)
     if npc_car[n] >= 0:
@@ -705,21 +841,39 @@ def npc_walk_in(role, kind, from_east):
 
 
 def npc_spawn_customer(kind):
-    """customer (kind NPC_K_CUSTOMER or NPC_K_COP) arriving by car if a pump is free; returns obj or -1."""
+    """customer (kind NPC_K_CUSTOMER or NPC_K_COP) arriving by car if a pump is free; returns obj or -1.
+    Round 3: a customer gets a personality (customers.py); TRAFFIC may bring the car instead."""
+    spawn_customer_pers = P_NORMAL
+    if kind == NPC_K_COP:
+        spawn_customer_pers = P_COP
+    elif npc_spawned >= 2:
+        spawn_customer_pers = cust_pick_pers()
+    return npc_spawn_pers(spawn_customer_pers)
+
+
+def npc_spawn_pers(pers):
+    """spawn a customer with personality pers now (car at a free pump, TRAFFIC's car, or on foot)."""
     global npc_spawned
     spawn_customer_role = R_CUST
-    if kind == NPC_K_COP:
+    spawn_customer_kind = cust_kind_for(pers)
+    if pers == P_COP:
         spawn_customer_role = R_COP
+        spawn_customer_kind = NPC_K_COP
+    if spawn_customer_role == R_CUST and pers < P_FIRST_TALKER and CUST_WALK_ONLY[pers] == 0:
+        if traffic_request_car() == 1:
+            cust_pend.append(pers)              # TRAFFIC calls cust_arrive_from_car when it's parked
+            npc_spawned += 1
+            return -1
     spawn_customer_free = []
     for p in range(4):
         if npc_pump_used[p] == 0:
             spawn_customer_free.append(p)
-    if len(spawn_customer_free) == 0:
-        spawn_customer_n = npc_walk_in(spawn_customer_role, kind, random.randint(0, 1))
+    if len(spawn_customer_free) == 0 or CUST_WALK_ONLY[pers] == 1:
+        spawn_customer_n = npc_walk_in(spawn_customer_role, spawn_customer_kind, random.randint(0, 1))
         if spawn_customer_n < 0:
             return -1
     else:
-        spawn_customer_n = npc_new(spawn_customer_role, kind, -5, CAR_ROAD_Y, 0)
+        spawn_customer_n = npc_new(spawn_customer_role, spawn_customer_kind, -5, CAR_ROAD_Y, 0)
         if spawn_customer_n < 0:
             return -1
         p = spawn_customer_free[random.randint(0, len(spawn_customer_free) - 1)]
@@ -739,6 +893,7 @@ def npc_spawn_customer(kind):
     if spawn_customer_role == R_COP:
         npc_hp[spawn_customer_n] = 120
         npc_n[spawn_customer_n] = 1
+    cust_setup(spawn_customer_n, pers)
     return npc_obj[spawn_customer_n]
 
 
@@ -845,6 +1000,7 @@ def npc_set_ray_mode(mode):
 
 def npc_closing():
     """1:00 AM: no more arrivals; anyone still browsing heads for the register."""
+    cust_on_closing()
     npc_sk.clear()
     npc_sa.clear()
     for n in range(NPC_MAX):
@@ -868,6 +1024,8 @@ def npc_people_near(x, y, r):
 
 def npc_clear():
     global npc_caught, npc_ray_calmed, npc_ray_mode
+    cust_pov_close()
+    cust_pend.clear()
     for n in range(NPC_MAX):
         npc_remove(n)
     npc_queue.clear()
@@ -900,6 +1058,14 @@ def npc_join_queue(n):
 
 
 def npc_waiting_at_register():
+    """Round 3: checkout is customers.py's scanning POV, so tasks' old checkout never starts (-1)."""
+    if CUST_POV == 1:
+        return -1
+    return npc_front()
+
+
+def npc_front():
+    """object id of the customer waiting at the front of the line (ready to be rung up), or -1."""
     if len(npc_queue) > 0:
         waiting_at_register_n = npc_queue[0]
         if npc_st[waiting_at_register_n] == ST_QUEUE_WAIT:
@@ -926,10 +1092,11 @@ def npc_checkout_done(obj):
         npc_say("gil_thanks", 1)
     elif npc_role[checkout_done_n] == R_COP:
         npc_say(f"cop_coffee_{random.randint(2, 3)}", 0)
-    else:
-        npc_say(f"cust_bye_{random.randint(1, CUST_BYE_COUNT)}", 0)
+    checkout_done_hold = 1.0
+    if npc_role[checkout_done_n] == R_CUST:
+        checkout_done_hold = cust_checkout_bye(checkout_done_n)
     npc_st[checkout_done_n] = ST_PAY
-    npc_t[checkout_done_n] = 1.0
+    npc_t[checkout_done_n] = checkout_done_hold
 
 
 def npc_leave(n):
@@ -1113,6 +1280,8 @@ def npc_after_enter(n):
 
 def npc_next_browse(n):
     if npc_n[n] <= 0:
+        if cust_before_queue(n) == 1:
+            return
         npc_join_queue(n)
         return
     npc_n[n] = npc_n[n] - 1
@@ -1158,6 +1327,8 @@ def npc_update_person(n):
         if npc_walk(n, NPC_WALK_SPEED) == 1:
             npc_st[n] = ST_BROWSE
             npc_t[n] = random.uniform(2.5, 6)
+            if update_person_role == R_CUST:
+                cust_on_browse(n)
             if update_person_role == R_GIL:
                 npc_say("gil_order", 0)
                 npc_st[n] = ST_GIL_PACE
@@ -1186,8 +1357,8 @@ def npc_update_person(n):
                     if npc_coins_obj == -1:     # he counts his coins out on the counter
                         npc_coins_obj = spawn_obj(K_COINS, SPOT_REGISTER_X - 0.25, SPOT_REGISTER_Y + 0.1, 0)
                         obj_z[npc_coins_obj] = 0
-                elif update_person_role == R_CUST:
-                    npc_say(f"cust_greet_{random.randint(1, CUST_GREET_COUNT)}", 0)
+                elif update_person_role == R_CUST or update_person_role == R_COP:
+                    cust_front_greet(n)
     elif update_person_st == ST_QUEUE_WAIT:
         npc_turn(update_person_o, 270, 300)
         obj_anim[update_person_o] = obj_anim[update_person_o] * 0.85
@@ -1195,7 +1366,15 @@ def npc_update_person(n):
         if len(npc_queue) > 0:
             if npc_queue[0] == n:
                 update_person_first = 1
-        npc_imp[n] = npc_imp[n] + dt * (1 if update_person_first == 1 else 0.4)
+        if cust_co_n == n:
+            npc_face_player(n, 200)         # being rung up (checkout POV): patient
+        elif update_person_first == 1 and npc_said[n] == 0 and (update_person_role == R_CUST or update_person_role == R_COP):
+            npc_said[n] = 1
+            cust_front_greet(n)
+        else:
+            npc_imp[n] = npc_imp[n] + dt * (1 if update_person_first == 1 else 0.4)
+        if update_person_first == 1 and npc_pers[n] >= P_FIRST_TALKER:
+            cust_front_talk(n)
         update_person_imp = npc_imp[n]
         if update_person_role == R_RAYC:
             npc_face_player(n, 200)
@@ -1209,18 +1388,16 @@ def npc_update_person(n):
                 npc_ray_visited = 1
                 npc_leave(n)
         elif update_person_role == R_CUST or update_person_role == R_COP:
-            if update_person_first == 1 and npc_said[n] == 0:
-                npc_said[n] = 1
-                npc_say(f"cust_greet_{random.randint(1, CUST_GREET_COUNT)}", 0)
             if update_person_imp > 25 and npc_said[n] < 2:
                 npc_said[n] = 2
-                npc_say(f"cust_wait_{random.randint(5, 6)}", 0)
+                npc_say_n(n, f"cust_wait_{random.randint(5, 6)}", 0)
             if update_person_imp > 50 and npc_said[n] < 3:
                 npc_said[n] = 3
-                npc_say(f"cust_wait_{random.randint(2, 3)}", 0)
-            if update_person_imp > 80:
-                npc_say("cust_wait_4", 1)
+                npc_say_n(n, f"cust_wait_{random.randint(2, 3)}", 0)
+            if update_person_imp > 80 * CUST_PATIENCE[npc_pers[n]]:
+                npc_say_n(n, "cust_wait_4", 1)
                 npc_walkouts += 1
+                cust_walked_out(n)
                 npc_leave(n)
         elif update_person_role == R_GIL:
             if update_person_imp > 90:
@@ -1248,10 +1425,15 @@ def npc_update_person(n):
             if update_person_st == ST_LEAVE_IN:
                 npc_st[n] = ST_LEAVE_OUT
                 npc_goto(n, NPC_DOOR_OUT_X, NPC_DOOR_OUT_Y)
+            elif npc_carid[n] >= 0:
+                npc_st[n] = ST_TO_CAR
+                npc_goto(n, npc_hx[n], npc_hy[n])
             elif npc_car[n] >= 0:
                 npc_st[n] = ST_TO_CAR
                 npc_aggr[n] = 3 if update_person_st == ST_FLEE else npc_aggr[n]
                 npc_goto(n, npc_exit_x(n), npc_exit_y(n))
+            elif cust_on_outside(n) == 1:
+                pass
             else:
                 npc_st[n] = ST_WALK_OFF
                 if update_person_role == R_RAYC:
@@ -1262,7 +1444,14 @@ def npc_update_person(n):
         update_person_spd = NPC_WALK_SPEED
         if npc_aggr[n] == 3:
             update_person_spd = NPC_RUN_SPEED
-        if npc_walk(n, update_person_spd) == 1:
+        update_person_r = npc_walk(n, update_person_spd)
+        if update_person_r == 1 and npc_carid[n] >= 0:
+            # TRAFFIC's car: hand the car back (it drives off) and despawn the driver
+            sfx_at("car_door", obj_x[update_person_o], obj_y[update_person_o])
+            traffic_customer_done(npc_carid[n])
+            npc_carid[n] = -1
+            npc_remove(n)
+        elif update_person_r == 1:
             obj_hide[update_person_o] = 1
             sfx_at("car_door", obj_x[npc_car[n]], obj_y[npc_car[n]])
             npc_st[n] = ST_CAR_OUT
@@ -1316,6 +1505,8 @@ def npc_update_person(n):
                 if update_person_role == R_COP:
                     update_person_dmg = 12
                 health = max(0, health - update_person_dmg)
+    elif update_person_st >= ST_C_FIRST:
+        cust_update_state(n)
     elif update_person_st == ST_GIL_PACE or update_person_st == ST_GIL_BANG:
         npc_update_gil(n)
     elif update_person_st == ST_GIL_CALM:
@@ -1635,7 +1826,7 @@ def npc_separate():
 
 def npc_nudge(o, mx, my):
     nudge_c = npc_cell(obj_x[o] + mx, obj_y[o] + my)
-    if nudge_c >= 0 and NPC_WALK[nudge_c] == 1:
+    if nudge_c >= 0 and npc_wgrid[nudge_c] == 1:
         obj_x[o] = obj_x[o] + mx
         obj_y[o] = obj_y[o] + my
 
@@ -1645,6 +1836,9 @@ def npc_update():
     global npc_ray_obj, npc_ray_x, npc_ray_y, npc_ray_dist, npc_ray_state
     npc_line_cd = npc_line_cd - dt
     npc_dyn_t = npc_dyn_t - dt
+    if map_version != npc_map_seen:
+        npc_rebuild_walk()
+    cust_input()
     # scheduled arrivals
     update_k = 0
     while update_k < len(npc_sk):
@@ -1673,6 +1867,7 @@ def npc_update():
             else:
                 npc_update_person(n)
     npc_separate()
+    cust_tick()
     npc_count = update_cnt
     npc_queue_len = len(npc_queue)
     if npc_ray_n >= 0:

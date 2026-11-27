@@ -12,6 +12,8 @@ from models_npc import NPC_MODELS            # noqa: E402
 from models_props import PROP_MODELS         # noqa: E402
 import models_env                            # noqa: E402
 import models_vm                             # noqa: E402
+import models_round3                         # noqa: E402
+import kinds3                                # noqa: E402
 
 NAMES = ["K_CUSTOMER", "K_RAY", "K_BODY", "K_COP", "K_MOP", "K_BUCKET", "K_COFFEE_MACHINE", "K_CUP", "K_REGISTER",
          "K_BOX", "K_TRASHCAN", "K_PUMP", "K_MONITOR", "K_PHONE", "K_CAR", "K_BAG", "K_DUMPSTER", "K_PHOTO",
@@ -23,6 +25,11 @@ rows += [(21 + j, dict(env_names).get(21 + j, "?"), m) for j, m in enumerate(mod
 rows += [(60 + j, dict(vm_names).get(60 + j, "?"), m) for j, m in enumerate(models_vm.VM_MODELS)]
 _e2 = models_env.ENV2_FIRST_KIND
 rows += [(_e2 + j, dict(env_names).get(_e2 + j, "K_PUMP_N%d" % (_e2 + j - 91)), m) for j, m in enumerate(models_env.ENV2_MODELS)]
+_k3 = sorted([(v, k) for k, v in vars(kinds3).items() if k.startswith("K_") and isinstance(v, int) and v >= 99])
+_k3n = {}
+for v, k in _k3:
+    _k3n.setdefault(v, k)
+rows += [(99 + j, _k3n.get(99 + j, "?"), m) for j, m in enumerate(models_round3.ROUND3_MODELS) if m]
 print("| kind | name | parts | far | size x*y*z (m) | features |")
 print("|---|---|---|---|---|---|")
 for k, name, m in rows:
