@@ -60,7 +60,9 @@ TR_SPOT_Y = [NL, SL, NL, SL, 0.5]
 TR_DOOR_X = [PUMP_X[0] + 0.1, PUMP_X[1] + 0.1, PUMP_X[2] + 0.1, PUMP_X[3] + 0.1, 14.0]
 TR_DOOR_Y = [NL + 1.2, SL - 1.2, NL + 1.2, SL - 1.2, 1.5]
 TR_DOOR_YAW = [90, 270, 90, 270, 90]
-TR_NOZ_X = [s - 1.4 for s in TR_SPOT_X]
+TR_PICK_ORDER = [3, 2, 0, 1]
+TR_SPOT_YAW = [180, 0, 0, 0, 0]         # pump 1 is reached by a U-turn: the car faces west
+TR_NOZ_X = [TR_SPOT_X[0] + 1.4] + [s - 1.4 for s in TR_SPOT_X[1:]]
 TR_NOZ_Y = [NL + 0.85, SL - 0.85, NL + 0.85, SL - 0.85, 0]
 TRUCK_DOOR_X, TRUCK_DOOR_Y = 13.8, 28.5
 
@@ -68,37 +70,38 @@ TRUCK_DOOR_X, TRUCK_DOOR_Y = 13.8, 28.5
 F_STOP, F_REV, F_YIELD, F_PAUSE, F_END = 1, 2, 4, 8, 16
 # route segments: (x, y, flags) lists; RT_* flatten them
 TR_SEGS = [
-    [(-3.0, EB, 0), (2.0, -1.3, 0), (3.3, 0.3, 0)],                                     # 0 EB turn-in
-    [(10.5, WB, 0), (7.4, -4.9, 0), (5.4, -3.5, 0), (4.0, -1.4, 0), (3.5, 0.2, 0)],     # 1 WB turn-in
-    [(4.4, 1.6, 0), (5.5, 2.35, 0), (6.6, NL, 0)],                                       # 2 into the north lane
-    [(3.2, 2.0, 0), (3.1, 3.6, 0), (3.5, 5.0, 0), (4.5, 5.9, 0), (5.9, SL, 0), (7.4, SL, 0)],   # 3 south lane
-    [(11.4, NL, 0), (14.4, 4.35, 0), (17.4, SL, 0)],                                    # 4 gap north -> south
-    [(11.4, SL, 0), (14.4, 4.35, 0), (17.4, NL, 0)],                                    # 5 gap south -> north
-    [(TR_SPOT_X[0], NL, F_STOP)],                                                          # 6 stop pump 1
-    [(TR_SPOT_X[1], SL, F_STOP)],                                                          # 7 stop pump 2
-    [(TR_SPOT_X[2], NL, F_STOP)],                                                       # 8 stop pump 3
-    [(TR_SPOT_X[3], SL, F_STOP)],                                                       # 9 stop pump 4
-    [(-3.0, EB, 0), (11.0, -1.3, 0), (13.0, 0.3, 0), (TR_SPOT_X[4], 0.5, F_STOP)],         # 10 pull over (EB)
-    [(16.6, 0.4, F_YIELD), (18.6, -0.9, 0), (21.0, EB, 0), (95.0, EB, F_END)],          # 11 back onto the road
-    [(23.0, 2.6, 0), (24.4, 1.4, 0), (24.7, -0.1, F_YIELD)],                             # 12 north lane out
-    [(23.8, 5.4, 0), (24.7, 3.8, 0), (24.7, 1.6, 0), (24.7, -0.1, F_YIELD)],            # 13 south lane out
-    [(26.0, -1.3, 0), (28.3, EB, 0), (95.0, EB, F_END)],                                 # 14 join east
-    [(24.4, -2.7, 0), (23.1, -4.7, 0), (20.9, WB, 0), (-65.0, WB, F_END)],              # 15 join west
-    [(95.0, EB, F_END)],                                                                # 16 drive east
-    [(-65.0, WB, F_END)],                                                               # 17 drive west
+    [(-3.0, EB, 0), (2.0, -1.3, 0), (3.3, 0.3, 0)],                                     # 0 turn in (from the EB lane)
+    [(3.2, 2.0, 0), (3.1, 3.6, 0), (3.5, 5.0, 0), (4.5, 5.9, 0), (5.9, SL, 0), (7.4, SL, 0)],   # 1 down into the south lane
+    [(11.0, SL, 0), (13.6, 5.8, 0), (14.9, 4.35, 0), (13.6, 2.9, 0), (11.0, NL, 0)],    # 2 U-turn in the gap (pump 1, faces west)
+    [(11.4, SL, 0), (14.4, 4.35, 0), (17.4, NL, 0)],                                    # 3 gap: south -> north lane
+    [(TR_SPOT_X[0], NL, F_STOP)],                                                       # 4 stop pump 1
+    [(TR_SPOT_X[1], SL, F_STOP)],                                                       # 5 stop pump 2
+    [(TR_SPOT_X[2], NL, F_STOP)],                                                       # 6 stop pump 3
+    [(TR_SPOT_X[3], SL, F_STOP)],                                                       # 7 stop pump 4
+    [(-3.0, EB, 0), (11.0, -1.3, 0), (13.0, 0.3, 0), (TR_SPOT_X[4], 0.5, F_STOP)],      # 8 pull over (EB)
+    [(16.6, 0.4, F_YIELD), (18.6, -0.9, 0), (21.0, EB, 0), (95.0, EB, F_END)],          # 9 back onto the road
+    [(23.0, 2.6, 0), (24.4, 1.4, 0), (24.7, -0.1, F_YIELD)],                             # 10 north lane out (east)
+    [(23.8, 5.4, 0), (24.7, 3.8, 0), (24.7, 1.6, 0), (24.7, -0.1, F_YIELD)],            # 11 south lane out (east)
+    [(26.0, -1.3, 0), (28.3, EB, 0), (95.0, EB, F_END)],                                 # 12 join east
+    [(24.4, -2.7, 0), (23.1, -4.7, 0), (20.9, WB, 0), (-65.0, WB, F_END)],              # 13 join west
+    [(95.0, EB, F_END)],                                                                # 14 drive east
+    [(-65.0, WB, F_END)],                                                               # 15 drive west
     [(27.5, EB, 0), (30.2, -1.0, 0), (31.0, 1.2, 0), (31.0, 22.0, 0), (32.4, 25.4, 0), (34.5, 26.8, 0),
-     (37.0, 27.0, F_PAUSE), (28.0, 27.0, F_REV), (10.1, 27.0, F_REV + F_STOP)],         # 18 truck backs into the alley
+     (37.0, 27.0, F_PAUSE), (28.0, 27.0, F_REV), (10.1, 27.0, F_REV + F_STOP)],         # 16 truck backs into the alley
     [(16.0, 27.0, 0), (28.0, 27.0, 0), (30.6, 25.0, 0), (31.0, 21.0, 0), (31.0, 1.0, 0), (31.2, 0.2, F_YIELD),
-     (32.3, -1.3, 0), (34.5, EB, 0), (95.0, EB, F_END)],                                # 19 truck leaves
+     (32.3, -1.3, 0), (34.5, EB, 0), (95.0, EB, F_END)],                                # 17 truck leaves
+    [(3.6, NL, 0), (3.3, 1.6, 0), (3.3, 0.3, F_YIELD)],                                  # 18 pump 1 out (west driveway)
+    [(4.4, -1.2, 0), (6.6, EB, 0), (95.0, EB, F_END)],                                   # 19 west driveway -> east
+    [(2.4, -2.7, 0), (1.0, -4.7, 0), (-1.2, WB, 0), (-65.0, WB, F_END)],                # 20 west driveway -> west
 ]
 RT_X = [p[0] for s in TR_SEGS for p in s]
 RT_Y = [p[1] for s in TR_SEGS for p in s]
 RT_F = [p[2] for s in TR_SEGS for p in s]
 RT_START = [sum(len(s) for s in TR_SEGS[:i]) for i in range(len(TR_SEGS))]
 RT_LEN = [len(s) for s in TR_SEGS]
-S_EB_IN, S_WB_IN, S_NL_IN, S_SL_IN, S_GAP_NS, S_GAP_SN = 0, 1, 2, 3, 4, 5
-S_STOP0, S_PARK, S_PARK_OUT, S_NL_OUT, S_SL_OUT, S_JOIN_E, S_JOIN_W = 6, 10, 11, 12, 13, 14, 15
-S_ROAD_E, S_ROAD_W, S_TRUCK_IN, S_TRUCK_OUT = 16, 17, 18, 19
+S_EB_IN, S_SL_IN, S_GAP_U, S_GAP_N, S_STOP0, S_PARK, S_PARK_OUT = 0, 1, 2, 3, 4, 8, 9
+S_NL_OUT, S_SL_OUT, S_JOIN_E, S_JOIN_W, S_ROAD_E, S_ROAD_W = 10, 11, 12, 13, 14, 15
+S_TRUCK_IN, S_TRUCK_OUT, S_WEST_OUT, S_WJOIN_E, S_WJOIN_W = 16, 17, 18, 19, 20
 
 # plans / stopped states / pump states
 P_PASS, P_PREPAY, P_POSTPAY, P_PARK, P_BROKEN, P_SLOW, P_TRUCK, P_GHOST = 0, 1, 2, 3, 4, 5, 6, 7
@@ -285,22 +288,14 @@ def tr_route(c):
 
 
 def tr_pick(allow_park):
-    """a free pump 0..3 (sets tr_pick_via: 1 = reach it through the gap), 4 = shoulder, -1 none."""
-    global tr_pick_via
-    tr_pick_via = 0
+    """a free pump 0..3, 4 = shoulder, -1 none. Every pump route passes the pump-2 spot."""
     best = -1
     if tr_pumps_off == 0 and act < 3:
-        k = random.randint(0, 3)
         for i in range(4):
-            p = (k + i) % 4
-            if best < 0 and pump_car[p] < 0 and npc_pump_used[p] == 0 and pump_state[p] == PS_IDLE:
-                if p < 2:
+            p = TR_PICK_ORDER[i]
+            if best < 0 and pump_car[p] < 0 and npc_pump_used[p] == 0 and pump_state[p] == PS_IDLE and pump_car[1] < 0:
+                if random.random() < 0.7 or p == 1:
                     best = p
-                elif pump_car[p - 2] < 0:
-                    best = p
-                elif pump_car[3 - p] < 0:
-                    best = p
-                    tr_pick_via = 1
     if allow_park == 1 and (best < 0 or random.random() < 0.25):
         best = 4
         for c in range(1, TR_MAX + 1):
@@ -309,7 +304,7 @@ def tr_pick(allow_park):
     return best
 
 
-def tr_pull_in(plan, p, via, ty):
+def tr_pull_in(plan, p, ty):
     """a car down the road that will stop at spot p; returns car id or 0."""
     c = tr_spawn(ty, plan, 1, -42)           # pull-ins come from the west (right turn in)
     if c > 0:
@@ -320,10 +315,11 @@ def tr_pull_in(plan, p, via, ty):
         pump_car[p] = c
         npc_pump_used[p] = 1
         tr_push(c, S_EB_IN)
-        north = 1 if p % 2 == via else 0
-        tr_push(c, S_NL_IN if north == 1 else S_SL_IN)
-        if via == 1:
-            tr_push(c, S_GAP_NS if north == 1 else S_GAP_SN)
+        tr_push(c, S_SL_IN)
+        if p == 0:
+            tr_push(c, S_GAP_U)
+        if p == 2:
+            tr_push(c, S_GAP_N)
         tr_push(c, S_STOP0 + p)
     return c
 
@@ -338,14 +334,14 @@ def tr_leave(c):
     tr_nq[c - 1] = 0
     if p == 4:
         tr_push(c, S_PARK_OUT)
+    elif p == 0:
+        tr_push(c, S_WEST_OUT)
+        tr_push(c, S_WJOIN_E if random.random() < 0.55 else S_WJOIN_W)
     else:
-        if p == 0 and pump_car[2] >= 0 and pump_car[3] < 0:
-            tr_push(c, S_GAP_NS)
-            p = 3
         if p == 1 and pump_car[3] >= 0 and pump_car[2] < 0:
-            tr_push(c, S_GAP_SN)
+            tr_push(c, S_GAP_N)
             p = 2
-        tr_push(c, S_NL_OUT if p % 2 == 0 else S_SL_OUT)
+        tr_push(c, S_NL_OUT if p == 2 else S_SL_OUT)
         tr_push(c, S_JOIN_E if random.random() < 0.55 else S_JOIN_W)
     tr_free_spot(c)
     tr_route(c)
@@ -360,7 +356,7 @@ def traffic_request_car():
     if tr_ready == 1 and act < 2:
         p = tr_pick(1)
         if p >= 0:
-            if tr_pull_in(P_PARK if p == 4 else P_PREPAY, p, tr_pick_via, random.randint(0, 3)) > 0:
+            if tr_pull_in(P_PARK if p == 4 else P_PREPAY, p, random.randint(0, 3)) > 0:
                 return 1
     return 0
 
@@ -560,7 +556,9 @@ def tr_drive(c):
     dist = math.sqrt(dx * dx + dy * dy)
     rev = 1 if fl % 4 >= 2 else 0
     y0 = obj_yaw[o]
-    want = atan2d(dy, dx) + 180 * rev
+    arm = TR_ARM[tr_ty[c - 1]] * (1 - 2 * rev)
+    # pure pursuit from the rear axle (the front axle when reversing)
+    want = atan2d(dy + sind(y0) * arm, dx + cosd(y0) * arm) + 180 * rev
     err = (want - y0 + 540) % 360 - 180
     ae = abs(err)
     cur = tr_v[c - 1]
@@ -570,7 +568,6 @@ def tr_drive(c):
     if err < -turn:
         err = -turn
     y1 = (y0 + err) % 360
-    arm = TR_ARM[tr_ty[c - 1]]
     hx = cosd(y1)
     hy = sind(y1)
     x += (hx - cosd(y0)) * arm
@@ -650,6 +647,8 @@ def tr_drive(c):
             obj_x[o] = wx
             obj_y[o] = wy
             obj_yaw[o] = 0
+            if tr_pump[c - 1] == 0:
+                obj_yaw[o] = 180
             tr_mode[c - 1] = 2
             tr_arrive(c)
             return
@@ -858,7 +857,7 @@ def tr_schedule():
             tr_next_pull = clock + 3
             p = tr_pick(0)
             if p >= 0:
-                c = tr_pull_in(P_POSTPAY, p, tr_pick_via, random.randint(0, 3))
+                c = tr_pull_in(P_POSTPAY, p, random.randint(0, 3))
                 if c > 0:
                     tr_next_pull = clock + random.uniform(14, 26)
                     if clock >= tr_doff_clock and random.random() < 0.45:
@@ -866,14 +865,12 @@ def tr_schedule():
                         tr_doff_clock = clock + random.uniform(50, 80)
         # the broken-down car (stalls at pump 4)
         if tr_broken_done == 0 and clock >= tr_broken_clock:
-            if pump_car[3] < 0 and npc_pump_used[3] == 0 and pump_state[3] == PS_IDLE:
-                via = 0 if pump_car[1] < 0 else 1
-                if via == 0 or pump_car[0] < 0:
-                    c = tr_pull_in(P_BROKEN, 3, via, tr_broken_ty)
-                    if c > 0:
-                        tr_broken_done = 1
-                        obj_c1[tr_obj[c - 1]] = TR_GHOST_PAINT
-                        tr_vmax[c - 1] = 11
+            if pump_car[3] < 0 and pump_car[1] < 0 and npc_pump_used[3] == 0 and pump_state[3] == PS_IDLE:
+                c = tr_pull_in(P_BROKEN, 3, tr_broken_ty)
+                if c > 0:
+                    tr_broken_done = 1
+                    obj_c1[tr_obj[c - 1]] = TR_GHOST_PAINT
+                    tr_vmax[c - 1] = 11
         # the delivery truck (10:15-10:30 PM)
         if tr_delivery_state == 0 and clock >= tr_delivery_clock:
             c = tr_spawn(TY_TRUCK, P_TRUCK, 1, -30)

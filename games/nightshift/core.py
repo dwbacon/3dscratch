@@ -181,3 +181,48 @@ def core_draw():
         color = 0xFFC861 if core_label_near == 1 else 0xE8E8E0
         draw_text_shadow(core_label, core_label_x - text_width(core_label, core_label_size) / 2,
                          core_label_y, core_label_size, color, 0x101014)
+
+
+# ---------------------------------------------------------------- loading page
+LOAD_LINES = ["Counting the drawer...", "Mopping aisle two...", "Brewing a fresh pot...",
+              "Restocking the cooler...", "Checking the pumps...", "Ray is waiting by pump 4.",
+              "It's still raining.", "Clocking in..."]
+
+
+def core_draw_loading(progress, t):
+    """Shown while the compiler's packed data decodes (load_done == 0). Uses only the font
+    and plain pen strokes, nothing that reads packed lists."""
+    pen_clear()
+    pen_set_color(0x0B0C10)
+    pen_set_size(600)
+    go_to_xy(0, 0)
+    pen_down()
+    pen_up()
+    # rain
+    pen_set_color(0x2A3140)
+    pen_set_size(1)
+    for i in range(40):
+        lx = (i * 97.31) % 500 - 250
+        ly = 200 - (t * (330 + (i % 5) * 40) + i * 53) % 420
+        go_to_xy(lx, ly)
+        pen_down()
+        go_to_xy(lx - 3, ly - 14)
+        pen_up()
+    # title + sign glow
+    draw_text_center("LAST STOP", 0, 70, 4, 0xE8433A)
+    draw_text_center("a night shift on Route 9", 0, 30, 1, 0x9A9AA6)
+    # progress bar
+    pen_set_size(10)
+    pen_set_color(0x23252E)
+    go_to_xy(-150, -40)
+    pen_down()
+    go_to_xy(150, -40)
+    pen_up()
+    pen_set_size(6)
+    pen_set_color(0xFFC861)
+    go_to_xy(-148, -40)
+    pen_down()
+    go_to_xy(-148 + 296 * max(0, min(1, progress)), -40)
+    pen_up()
+    draw_text_center(LOAD_LINES[math.floor(t / 1.6) % len(LOAD_LINES)], 0, -66, 1, 0xC8C8C0)
+    draw_text_center(str(round(progress * 100)) + "%", 0, -92, 1, 0x6A6A74)

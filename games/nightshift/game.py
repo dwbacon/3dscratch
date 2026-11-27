@@ -36,6 +36,11 @@ with sprite("Game", costumes=[("canvas", "assets/canvas.svg", 800, 600)], visibl
     @when_flag_clicked
     def main():
         global dt, fps
+        hide()
+        reset_timer()
+        while load_done == 0:   # packed data decodes in the background (compiler loader)
+            core_draw_loading(load_progress, timer())
+            wait(0)
         ui_init()               # starts on the title menu
         core_new_game()         # build the world so the menu and the first frame are ready
         game_state = "menu"
