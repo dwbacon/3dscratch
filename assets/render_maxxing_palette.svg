@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360" viewBox="0 0 480 360">
+  <title>render-maxxing material palette</title>
+  <desc>Palette costume used as an inspectable material reference for the raster renderer.</desc>
+  <rect width="480" height="360" fill="#111820"/>
+  <g font-family="monospace" font-size="12" fill="#d6e8f0">
+    <text x="18" y="28">material palette</text>
+    <text x="18" y="48">void, ceiling, floor, farwall, concrete, glass, blue, screen, metal, red, warm, white, wood</text>
+  </g>
+  <g transform="translate(24 80)">
+    <rect x="0" y="0" width="34" height="34" fill="#05070a"/>
+    <rect x="42" y="0" width="34" height="34" fill="#171b22"/>
+    <rect x="84" y="0" width="34" height="34" fill="#252b33"/>
+    <rect x="126" y="0" width="34" height="34" fill="#3c4650"/>
+    <rect x="168" y="0" width="34" height="34" fill="#5f6970"/>
+    <rect x="210" y="0" width="34" height="34" fill="#1d4352"/>
+    <rect x="252" y="0" width="34" height="34" fill="#2e77a6"/>
+    <rect x="294" y="0" width="34" height="34" fill="#8cc5ef"/>
+    <rect x="336" y="0" width="34" height="34" fill="#c9cec8"/>
+    <rect x="378" y="0" width="34" height="34" fill="#a23a35"/>
+    <rect x="0" y="48" width="34" height="34" fill="#e6c86e"/>
+    <rect x="42" y="48" width="34" height="34" fill="#f4f1dd"/>
+    <rect x="84" y="48" width="34" height="34" fill="#7c4b2d"/>
+  </g>
+</svg>

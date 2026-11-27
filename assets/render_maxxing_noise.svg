@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360" viewBox="0 0 480 360">
+  <title>render-maxxing noise reference</title>
+  <desc>Noise/texture costume placeholder. Runtime currently computes procedural noise but this is the asset slot for baked texture intake.</desc>
+  <rect width="480" height="360" fill="#20252b"/>
+  <g opacity=".55">
+    <rect x="0" y="0" width="80" height="60" fill="#2b3138"/>
+    <rect x="80" y="0" width="80" height="60" fill="#171b20"/>
+    <rect x="160" y="0" width="80" height="60" fill="#363d45"/>
+    <rect x="240" y="0" width="80" height="60" fill="#222830"/>
+    <rect x="320" y="0" width="80" height="60" fill="#414952"/>
+    <rect x="400" y="0" width="80" height="60" fill="#13171c"/>
+  </g>
+  <text x="20" y="336" fill="#d6e8f0" font-family="monospace" font-size="13">baked/noise texture intake slot</text>
+</svg>

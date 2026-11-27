@@ -1,0 +1,7 @@
+{
+  "name": "scratchpy-mcp",
+  "description": "MCP server for compiling, decompiling, round-tripping, and running SB3 projects.",
+  "command": "python3",
+  "args": ["mcp/server.py"],
+  "cwd": "."
+}
