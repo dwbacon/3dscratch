@@ -1,595 +1,634 @@
 #!/usr/bin/env python3
 """
-SB3 to Python Decompiler
-Converts Scratch 3.0 SB3 files back to Python code.
+SB3 -> Python DSL decompiler.
+
+Produces code the compiler accepts again: sprites/stage, variables and lists
+(with their contents), custom blocks with arguments (as @custom_block
+functions that keep the original proccode and warp setting), event scripts,
+and every block the compiler knows. Blocks the DSL can't express (extensions
+other than pen, unusual hats) are kept as comments.
+
+If the project was built by scratchpy and carries its source, that source is
+returned unless prefer_source=False.
 """
 
 import json
-import zipfile
+import keyword
 import re
 import sys
-from typing import Dict, Any, Optional, List, Tuple, Set
+import zipfile
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Set, Tuple
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from compiler.sb3_compiler import STATEMENT_CALLS, REPORTER_CALLS
+else:
+    from .sb3_compiler import STATEMENT_CALLS, REPORTER_CALLS
+
+HATS = {
+    "event_whenflagclicked", "event_whenkeypressed", "event_whenthisspriteclicked", "event_whenstageclicked",
+    "event_whenbroadcastreceived", "event_whengreaterthan", "event_whenbackdropswitchesto", "control_start_as_clone",
+}
+BINOPS = {"operator_add": "+", "operator_subtract": "-", "operator_multiply": "*", "operator_divide": "/",
+          "operator_mod": "%"}
+CMPOPS = {"operator_lt": "<", "operator_gt": ">", "operator_equals": "=="}
+MATHOPS = {"abs": "abs", "floor": "math.floor", "ceiling": "math.ceil", "sqrt": "math.sqrt", "sin": "sind",
+           "cos": "cosd", "tan": "tand", "asin": "asind", "acos": "acosd", "atan": "atand", "ln": "ln",
+           "log": "log10", "e ^": "exp"}
+# Opcodes the compiler handles specially rather than through the call tables.
+SPECIAL_STATEMENTS = {"control_stop", "looks_gotofrontback", "control_if", "control_if_else", "control_repeat",
+                      "control_repeat_until", "control_while", "control_forever", "data_setvariableto",
+                      "data_changevariableby", "data_addtolist", "data_deleteoflist", "data_deletealloflist",
+                      "data_insertatlist", "data_replaceitemoflist", "procedures_call"}
+
+
+def _build_reverse(table: Dict[str, Tuple[str, Dict[str, Any], Dict[str, Any], Optional[str]]]):
+    reverse: Dict[str, List[Tuple[str, Dict[str, Any], Dict[str, Any]]]] = {}
+    for name, (opcode, inputs, fields, _ext) in table.items():
+        reverse.setdefault(opcode, []).append((name, inputs, fields))
+    return reverse
+
+
+REVERSE_STATEMENTS = _build_reverse(STATEMENT_CALLS)
+REVERSE_REPORTERS = _build_reverse(REPORTER_CALLS)
+PREFERRED = {"looks_say": "say", "looks_goforwardbackwardlayers": None}
+
+
+def _number(text: str) -> Optional[str]:
+    s = str(text).strip()
+    if re.fullmatch(r"-?\d+", s):
+        return str(int(s))
+    if re.fullmatch(r"-?(\d+\.\d*|\.\d+|\d+)([eE][-+]?\d+)?", s):
+        return repr(float(s))
+    return None
 
 
 class SB3Decompiler:
-    """Decompiles Scratch SB3 projects to Python code."""
+    """Decompiles Scratch SB3 projects to Python DSL code."""
 
-    def __init__(self):
+    def __init__(self, prefer_source: bool = True, asset_dir: Optional[str] = None):
+        self.prefer_source = prefer_source
+        self.asset_dir = asset_dir
         self.blocks: Dict[str, Any] = {}
-        self.variables: Dict[str, Tuple[str, Any]] = {}  # var_id -> (name, value)
-        self.indent_level = 0
         self.output_lines: List[str] = []
+        self.indent_level = 0
         self.script_counter = 0
+        self.names: Dict[str, str] = {}          # scratch name -> python identifier (variables & lists)
+        self.taken: Set[str] = set()
+        self.proc_names: Dict[str, str] = {}     # proccode -> function name
+        self.arg_names: Dict[str, str] = {}      # argument name -> identifier (inside a definition)
+        self.broadcast_names: Dict[str, str] = {}
+        self.warnings: List[str] = []
+        self.files: Dict[str, bytes] = {}
+
+    # -- output -------------------------------------------------------------
 
     def indent(self) -> str:
-        """Return current indentation string."""
         return "    " * self.indent_level
 
     def add_line(self, line: str):
-        """Add a line of Python code with current indentation."""
-        if line:
-            self.output_lines.append(self.indent() + line)
-        else:
-            self.output_lines.append("")
+        self.output_lines.append(self.indent() + line if line else "")
 
     def load_sb3(self, sb3_path: str) -> Dict[str, Any]:
-        """Load and parse project.json from an SB3 file."""
-        with zipfile.ZipFile(sb3_path, 'r') as zf:
-            with zf.open('project.json') as f:
+        with zipfile.ZipFile(sb3_path, "r") as zf:
+            self.files = {n: zf.read(n) for n in zf.namelist() if n != "project.json"}
+            with zf.open("project.json") as f:
                 return json.load(f)
 
-    def extract_value(self, input_data: Any) -> str:
-        """Extract a value from a Scratch input specification.
+    # -- identifiers --------------------------------------------------------
 
-        Input formats:
-        - [1, [4, "value"]] - literal number
-        - [1, [10, "value"]] - literal string
-        - [2, block_id] - reference to another block
-        - [2, [12, var_name, var_id]] - variable reference
-        - [3, block_id, [12, var_name, var_id]] - block with variable shadow
-        """
+    def sanitize_identifier(self, value: str, fallback: str = "script") -> str:
+        identifier = re.sub(r"\W+", "_", str(value)).strip("_")
+        if not identifier or identifier[0].isdigit():
+            identifier = f"{fallback}_{identifier}" if identifier else fallback
+        if keyword.iskeyword(identifier) or identifier in {"True", "False", "None"}:
+            identifier += "_"
+        return identifier
+
+    def ident_for(self, scratch_name: str, kind: str = "var") -> str:
+        if scratch_name in self.names:
+            return self.names[scratch_name]
+        base = self.sanitize_identifier(scratch_name, kind)
+        name = base
+        k = 2
+        while name in self.taken:
+            name = f"{base}_{k}"
+            k += 1
+        self.taken.add(name)
+        self.names[scratch_name] = name
+        return name
+
+    # -- values -------------------------------------------------------------
+
+    def literal(self, value: Any, numeric: bool = False) -> str:
+        if isinstance(value, bool):
+            return "1" if value else "0"
+        if isinstance(value, (int, float)):
+            return repr(value)
+        num = _number(value)
+        if num is not None and (numeric or str(value).strip() == str(value)):
+            return num
+        return repr(str(value))
+
+    def extract_value(self, input_data: Any, numeric: bool = False) -> str:
         if not isinstance(input_data, list) or len(input_data) < 2:
-            return "None"
+            return "0" if numeric else "''"
+        spec = input_data[1]
+        if isinstance(spec, str):
+            return self.decompile_expression(spec)
+        if isinstance(spec, list) and spec:
+            t = spec[0]
+            if t in (4, 5, 6, 7, 8):
+                return self.literal(spec[1], numeric=True)
+            if t == 9:
+                return repr(str(spec[1]))
+            if t == 10:
+                return self.literal(spec[1], numeric=numeric)
+            if t == 11:
+                return repr(str(spec[1]))
+            if t == 12:
+                return self.ident_for(spec[1])
+            if t == 13:
+                return self.ident_for(spec[1], "list")
+        if spec is None and len(input_data) > 2:
+            return self.extract_value([1, input_data[2]], numeric)
+        return "0" if numeric else "''"
 
-        shadow_type = input_data[0]
-        value_spec = input_data[1]
+    def inp(self, inputs, name, numeric=False, default=None) -> str:
+        if name not in inputs:
+            return default if default is not None else ("0" if numeric else "''")
+        return self.extract_value(inputs[name], numeric)
 
-        # Handle variable references embedded directly
-        if isinstance(value_spec, list):
-            if len(value_spec) >= 2:
-                type_code = value_spec[0]
+    def cond(self, inputs, name) -> str:
+        if name not in inputs or not isinstance(inputs[name], list) or not isinstance(inputs[name][1], str):
+            return "False"
+        return self.decompile_expression(inputs[name][1])
 
-                # Number primitive (type 4)
-                if type_code == 4:
-                    return str(value_spec[1])
+    def field(self, block, name, default="") -> str:
+        v = block.get("fields", {}).get(name)
+        return str(v[0]) if isinstance(v, list) and v else default
 
-                # String primitive (type 10)
-                if type_code == 10:
-                    return repr(str(value_spec[1]))
-
-                # Broadcast primitive (type 11)
-                if type_code == 11 and len(value_spec) >= 2:
-                    return repr(str(value_spec[1]))
-
-                # Variable reference (type 12)
-                if type_code == 12 and len(value_spec) >= 2:
-                    var_name = value_spec[1]
-                    return var_name
-
-                # List reference (type 13)
-                if type_code == 13 and len(value_spec) >= 2:
-                    list_name = value_spec[1]
-                    return list_name
-
-        # Handle block reference (string ID)
-        if isinstance(value_spec, str):
-            return self.decompile_expression(value_spec)
-
-        return "None"
+    # -- expressions ----------------------------------------------------------
 
     def decompile_expression(self, block_id: str) -> str:
-        """Decompile a block that returns a value (expression)."""
-        if block_id not in self.blocks:
-            return "None"
-
-        block = self.blocks[block_id]
+        block = self.blocks.get(block_id)
+        if not isinstance(block, dict):
+            if isinstance(block, list) and len(block) >= 3:  # top-level reporter primitive
+                return self.ident_for(block[1], "list" if block[0] == 13 else "var")
+            return "0"
         opcode = block.get("opcode", "")
         inputs = block.get("inputs", {})
         fields = block.get("fields", {})
 
-        if opcode.endswith("_menu") and fields:
-            first_field = next(iter(fields.values()))
-            if isinstance(first_field, list) and first_field:
-                return repr(str(first_field[0]))
-
-        # Arithmetic operators
-        if opcode == "operator_add":
-            left = self.extract_value(inputs.get("NUM1", [1, [4, "0"]]))
-            right = self.extract_value(inputs.get("NUM2", [1, [4, "0"]]))
-            return f"({left} + {right})"
-
-        if opcode == "operator_subtract":
-            left = self.extract_value(inputs.get("NUM1", [1, [4, "0"]]))
-            right = self.extract_value(inputs.get("NUM2", [1, [4, "0"]]))
-            return f"({left} - {right})"
-
-        if opcode == "operator_multiply":
-            left = self.extract_value(inputs.get("NUM1", [1, [4, "0"]]))
-            right = self.extract_value(inputs.get("NUM2", [1, [4, "0"]]))
-            return f"({left} * {right})"
-
-        if opcode == "operator_divide":
-            left = self.extract_value(inputs.get("NUM1", [1, [4, "0"]]))
-            right = self.extract_value(inputs.get("NUM2", [1, [4, "0"]]))
-            return f"({left} / {right})"
-
-        if opcode == "operator_mod":
-            left = self.extract_value(inputs.get("NUM1", [1, [4, "0"]]))
-            right = self.extract_value(inputs.get("NUM2", [1, [4, "0"]]))
-            return f"({left} % {right})"
-
-        # Comparison operators
-        if opcode == "operator_lt":
-            left = self.extract_value(inputs.get("OPERAND1", [1, [10, ""]]))
-            right = self.extract_value(inputs.get("OPERAND2", [1, [10, ""]]))
-            return f"({left} < {right})"
-
-        if opcode == "operator_gt":
-            left = self.extract_value(inputs.get("OPERAND1", [1, [10, ""]]))
-            right = self.extract_value(inputs.get("OPERAND2", [1, [10, ""]]))
-            return f"({left} > {right})"
-
-        if opcode == "operator_equals":
-            left = self.extract_value(inputs.get("OPERAND1", [1, [10, ""]]))
-            right = self.extract_value(inputs.get("OPERAND2", [1, [10, ""]]))
-            return f"({left} == {right})"
-
-        # Boolean operators
-        if opcode == "operator_and":
-            left = self.extract_value(inputs.get("OPERAND1", [1, [10, ""]]))
-            right = self.extract_value(inputs.get("OPERAND2", [1, [10, ""]]))
-            return f"({left} and {right})"
-
-        if opcode == "operator_or":
-            left = self.extract_value(inputs.get("OPERAND1", [1, [10, ""]]))
-            right = self.extract_value(inputs.get("OPERAND2", [1, [10, ""]]))
-            return f"({left} or {right})"
-
+        if block.get("shadow") and fields and (opcode.endswith("menu") or opcode in {
+                "looks_costume", "looks_backdrops", "sound_sounds_menu", "pen_menu_colorParam"}):
+            return repr(str(next(iter(fields.values()))[0]))
+        if opcode in BINOPS:
+            return f"({self.inp(inputs, 'NUM1', True)} {BINOPS[opcode]} {self.inp(inputs, 'NUM2', True)})"
+        if opcode in CMPOPS:
+            return f"({self.inp(inputs, 'OPERAND1')} {CMPOPS[opcode]} {self.inp(inputs, 'OPERAND2')})"
+        if opcode in ("operator_and", "operator_or"):
+            op = "and" if opcode == "operator_and" else "or"
+            return f"({self.cond(inputs, 'OPERAND1')} {op} {self.cond(inputs, 'OPERAND2')})"
         if opcode == "operator_not":
-            operand = self.extract_value(inputs.get("OPERAND", [1, [10, ""]]))
-            return f"(not {operand})"
-
-        # Math functions
+            return f"(not {self.cond(inputs, 'OPERAND')})"
         if opcode == "operator_random":
-            from_val = self.extract_value(inputs.get("FROM", [1, [4, "1"]]))
-            to_val = self.extract_value(inputs.get("TO", [1, [4, "10"]]))
-            return f"random.randint({from_val}, {to_val})"
-
+            return f"random.randint({self.inp(inputs, 'FROM', True)}, {self.inp(inputs, 'TO', True)})"
+        if opcode == "operator_round":
+            return f"round({self.inp(inputs, 'NUM', True)})"
         if opcode == "operator_mathop":
-            operator = fields.get("OPERATOR", ["", None])[0]
-            num = self.extract_value(inputs.get("NUM", [1, [4, "0"]]))
-            math_ops = {
-                "abs": f"abs({num})",
-                "floor": f"math.floor({num})",
-                "ceiling": f"math.ceil({num})",
-                "sqrt": f"math.sqrt({num})",
-                "sin": f"math.sin(math.radians({num}))",
-                "cos": f"math.cos(math.radians({num}))",
-                "tan": f"math.tan(math.radians({num}))",
-                "asin": f"math.degrees(math.asin({num}))",
-                "acos": f"math.degrees(math.acos({num}))",
-                "atan": f"math.degrees(math.atan({num}))",
-                "ln": f"math.log({num})",
-                "log": f"math.log10({num})",
-                "e ^": f"math.exp({num})",
-                "10 ^": f"(10 ** {num})",
-            }
-            return math_ops.get(operator, f"# Unknown math op: {operator}")
-
-        # String operations
+            op = fields.get("OPERATOR", ["abs"])[0]
+            num = self.inp(inputs, "NUM", True)
+            if op == "10 ^":
+                return f"(10 ** {num})"
+            return f"{MATHOPS.get(op, 'abs')}({num})"
         if opcode == "operator_join":
-            str1 = self.extract_value(inputs.get("STRING1", [1, [10, ""]]))
-            str2 = self.extract_value(inputs.get("STRING2", [1, [10, ""]]))
-            return f"str({str1}) + str({str2})"
-
+            return f"join({self.inp(inputs, 'STRING1')}, {self.inp(inputs, 'STRING2')})"
         if opcode == "operator_letter_of":
-            letter = self.extract_value(inputs.get("LETTER", [1, [4, "1"]]))
-            string = self.extract_value(inputs.get("STRING", [1, [10, ""]]))
-            return f"{string}[int({letter}) - 1]"
-
+            return f"letter_of({self.inp(inputs, 'LETTER', True)}, {self.inp(inputs, 'STRING')})"
         if opcode == "operator_length":
-            string = self.extract_value(inputs.get("STRING", [1, [10, ""]]))
-            return f"len({string})"
-
+            return f"len({self.inp(inputs, 'STRING')})"
         if opcode == "operator_contains":
-            str1 = self.extract_value(inputs.get("STRING1", [1, [10, ""]]))
-            str2 = self.extract_value(inputs.get("STRING2", [1, [10, ""]]))
-            return f"({str2} in {str1})"
-
-        # Variable getter
+            return f"contains({self.inp(inputs, 'STRING1')}, {self.inp(inputs, 'STRING2')})"
         if opcode == "data_variable":
-            var_field = fields.get("VARIABLE", ["", None])
-            return var_field[0] if var_field else "unknown_var"
+            return self.ident_for(self.field(block, "VARIABLE"))
+        if opcode == "data_listcontents":
+            return self.ident_for(self.field(block, "LIST"), "list")
+        if opcode == "data_itemoflist":
+            lst = self.ident_for(self.field(block, "LIST"), "list")
+            idx = self.inp(inputs, "INDEX", True)
+            if idx in ("'last'", "'random'"):
+                return f"{lst}[{idx}]"
+            return f"{lst}[{self._minus_one(idx)}]"
+        if opcode == "data_lengthoflist":
+            return f"len({self.ident_for(self.field(block, 'LIST'), 'list')})"
+        if opcode == "data_listcontainsitem":
+            return f"({self.inp(inputs, 'ITEM')} in {self.ident_for(self.field(block, 'LIST'), 'list')})"
+        if opcode == "data_itemnumoflist":
+            return f"list_item_index({repr(self.field(block, 'LIST'))}, {self.inp(inputs, 'ITEM')})"
+        if opcode in ("argument_reporter_string_number", "argument_reporter_boolean"):
+            name = self.field(block, "VALUE")
+            return self.arg_names.get(name, self.sanitize_identifier(name, "arg"))
+        if opcode == "sensing_of":
+            prop = self.field(block, "PROPERTY")
+            return f"of({repr(prop)}, {self.inp(inputs, 'OBJECT')})"
+        rev = REVERSE_REPORTERS.get(opcode)
+        if rev:
+            return self._call_from_table(block, rev)
+        self.warnings.append(f"unsupported reporter {opcode}")
+        return f"0  # unsupported reporter: {opcode}"
 
-        return f"# Unknown expression: {opcode}"
+    @staticmethod
+    def _minus_one(idx: str) -> str:
+        num = _number(idx)
+        if num is not None and "." not in num:
+            return str(int(num) - 1)
+        return f"{idx} - 1"
+
+    def _call_from_table(self, block: Dict[str, Any], candidates) -> str:
+        fields = block.get("fields", {})
+        inputs = block.get("inputs", {})
+        for name, input_map, field_map in candidates:
+            ok = True
+            for fname, key in field_map.items():
+                if isinstance(key, str) and fname in fields and str(fields[fname][0]).lower() != key.lower():
+                    ok = False
+            if not ok:
+                continue
+            args: Dict[int, str] = {}
+            for iname, key in input_map.items():
+                if isinstance(key, int):
+                    numeric = iname not in {"MESSAGE", "QUESTION", "COSTUME", "BACKDROP", "SOUND_MENU", "TO",
+                                            "TOWARDS", "CLONE_OPTION", "TOUCHINGOBJECTMENU", "DISTANCETOMENU",
+                                            "KEY_OPTION", "OBJECT", "COLOR", "COLOR2", "BROADCAST_INPUT", "COLOR_PARAM", "ITEM"}
+                    if iname in {"CONDITION"}:
+                        args[key] = self.cond(inputs, iname)
+                    else:
+                        args[key] = self.inp(inputs, iname, numeric)
+            for fname, key in field_map.items():
+                if isinstance(key, int):
+                    args[key] = repr(str(fields.get(fname, [""])[0]))
+            arg_list = [args[i] for i in sorted(args)]
+            return f"{name}({', '.join(arg_list)})"
+        return f"0  # unsupported: {block.get('opcode')}"
+
+    # -- statements -----------------------------------------------------------
 
     def get_input_block_id(self, inputs: Dict[str, Any], name: str) -> Optional[str]:
-        """Return the referenced block ID for a statement substack/input."""
-        input_data = inputs.get(name)
-        if isinstance(input_data, list) and len(input_data) >= 2 and isinstance(input_data[1], str):
-            return input_data[1]
+        data = inputs.get(name)
+        if isinstance(data, list) and len(data) >= 2 and isinstance(data[1], str):
+            return data[1]
         return None
 
     def decompile_substack(self, inputs: Dict[str, Any], name: str, visited: Set[str]):
-        """Decompile a nested statement stack or emit pass for an empty body."""
-        substack_id = self.get_input_block_id(inputs, name)
+        sub = self.get_input_block_id(inputs, name)
         self.indent_level += 1
-        if substack_id:
-            self.decompile_block_chain(substack_id, visited=set(visited))
-        else:
+        before = len(self.output_lines)
+        if sub:
+            self.decompile_block_chain(sub, visited=set(visited))
+        if len(self.output_lines) == before:
             self.add_line("pass")
         self.indent_level -= 1
 
     def decompile_statement(self, block_id: str, visited: Set[str]) -> Optional[str]:
-        """Decompile a single statement block, returning the next block ID."""
-        if block_id not in self.blocks:
+        block = self.blocks.get(block_id)
+        if not isinstance(block, dict):
             return None
-
-        block = self.blocks[block_id]
         opcode = block.get("opcode", "")
         inputs = block.get("inputs", {})
-        fields = block.get("fields", {})
-        next_block = block.get("next")
+        nxt = block.get("next")
 
-        # Skip hat blocks (event triggers) - they just mark the start
-        if opcode in {
-            "event_whenflagclicked",
-            "event_whenkeypressed",
-            "event_whenthisspriteclicked",
-            "event_whenbroadcastreceived",
-            "event_whengreaterthan",
-            "event_whenbackdropswitchesto",
-            "control_start_as_clone",
-        }:
-            return next_block
-
-        # Variable assignment
+        if opcode in HATS:
+            return nxt
         if opcode == "data_setvariableto":
-            var_field = fields.get("VARIABLE", ["unknown", None])
-            var_name = var_field[0]
-            value = self.extract_value(inputs.get("VALUE", [1, [10, "0"]]))
-            self.add_line(f"{var_name} = {value}")
-            return next_block
-
-        # Variable change (increment)
-        if opcode == "data_changevariableby":
-            var_field = fields.get("VARIABLE", ["unknown", None])
-            var_name = var_field[0]
-            value = self.extract_value(inputs.get("VALUE", [1, [4, "1"]]))
-            self.add_line(f"{var_name} += {value}")
-            return next_block
-
-        # Print (say block)
-        if opcode == "looks_say":
-            message = self.extract_value(inputs.get("MESSAGE", [1, [10, ""]]))
-            self.add_line(f"print({message})")
-            return next_block
-
-        if opcode == "looks_sayforsecs":
-            message = self.extract_value(inputs.get("MESSAGE", [1, [10, ""]]))
-            secs = self.extract_value(inputs.get("SECS", [1, [4, "2"]]))
-            self.add_line(f"print({message})  # for {secs} seconds")
-            return next_block
-
-        # If/else control
-        if opcode == "control_if":
-            condition = self.extract_value(inputs.get("CONDITION", [1, [10, "True"]]))
-            self.add_line(f"if {condition}:")
+            self.add_line(f"{self.ident_for(self.field(block, 'VARIABLE'))} = {self.inp(inputs, 'VALUE')}")
+        elif opcode == "data_changevariableby":
+            self.add_line(f"{self.ident_for(self.field(block, 'VARIABLE'))} += {self.inp(inputs, 'VALUE', True)}")
+        elif opcode == "data_addtolist":
+            self.add_line(f"{self.ident_for(self.field(block, 'LIST'), 'list')}.append({self.inp(inputs, 'ITEM')})")
+        elif opcode == "data_deletealloflist":
+            self.add_line(f"{self.ident_for(self.field(block, 'LIST'), 'list')}.clear()")
+        elif opcode == "data_deleteoflist":
+            idx = self.inp(inputs, "INDEX", True)
+            lst = self.ident_for(self.field(block, "LIST"), "list")
+            if idx == "'all'":
+                self.add_line(f"{lst}.clear()")
+            elif idx == "'last'":
+                self.add_line(f"{lst}.pop()")
+            else:
+                self.add_line(f"{lst}.pop({self._minus_one(idx)})")
+        elif opcode == "data_insertatlist":
+            idx = self.inp(inputs, "INDEX", True)
+            idx = idx if idx in ("'last'", "'random'") else self._minus_one(idx)
+            self.add_line(f"{self.ident_for(self.field(block, 'LIST'), 'list')}.insert({idx}, {self.inp(inputs, 'ITEM')})")
+        elif opcode == "data_replaceitemoflist":
+            idx = self.inp(inputs, "INDEX", True)
+            idx = idx if idx in ("'last'", "'random'") else self._minus_one(idx)
+            self.add_line(f"{self.ident_for(self.field(block, 'LIST'), 'list')}[{idx}] = {self.inp(inputs, 'ITEM')}")
+        elif opcode == "control_if":
+            self.add_line(f"if {self.cond(inputs, 'CONDITION')}:")
             self.decompile_substack(inputs, "SUBSTACK", visited)
-            return next_block
-
-        if opcode == "control_if_else":
-            condition = self.extract_value(inputs.get("CONDITION", [1, [10, "True"]]))
-            self.add_line(f"if {condition}:")
-
-            # If branch
+        elif opcode == "control_if_else":
+            self.add_line(f"if {self.cond(inputs, 'CONDITION')}:")
             self.decompile_substack(inputs, "SUBSTACK", visited)
-
-            # Else branch
             self.add_line("else:")
             self.decompile_substack(inputs, "SUBSTACK2", visited)
-
-            return next_block
-
-        # Loops
-        if opcode == "control_repeat":
-            times = self.extract_value(inputs.get("TIMES", [1, [4, "10"]]))
-            self.add_line(f"for _ in range(int({times})):")
+        elif opcode == "control_repeat":
+            self.add_line(f"for _ in range(round({self.inp(inputs, 'TIMES', True)})):")
             self.decompile_substack(inputs, "SUBSTACK", visited)
-            return next_block
-
-        if opcode == "control_repeat_until":
-            condition = self.extract_value(inputs.get("CONDITION", [1, [10, "False"]]))
-            self.add_line(f"while not ({condition}):")
+        elif opcode == "control_repeat_until":
+            self.add_line(f"while not {self.cond(inputs, 'CONDITION')}:")
             self.decompile_substack(inputs, "SUBSTACK", visited)
-            return next_block
-
-        if opcode == "control_forever":
+        elif opcode == "control_while":
+            self.add_line(f"while {self.cond(inputs, 'CONDITION')}:")
+            self.decompile_substack(inputs, "SUBSTACK", visited)
+        elif opcode == "control_forever":
             self.add_line("while True:")
             self.decompile_substack(inputs, "SUBSTACK", visited)
-            return next_block
-
-        if opcode == "control_wait":
-            secs = self.extract_value(inputs.get("DURATION", [1, [4, "1"]]))
-            self.add_line(f"time.sleep({secs})")
-            return next_block
-
-        if opcode == "control_stop":
-            stop_option = fields.get("STOP_OPTION", ["all", None])[0]
-            if stop_option == "this script":
-                self.add_line("return  # stop this script")
-            elif stop_option == "all":
-                self.add_line("sys.exit()  # stop all")
+        elif opcode == "control_stop":
+            option = self.field(block, "STOP_OPTION", "all")
+            if option == "this script":
+                self.add_line("return")
+            elif option == "all":
+                self.add_line("stop_all()")
             else:
-                self.add_line(f"# stop: {stop_option}")
-            return next_block
-
-        if opcode == "event_broadcast":
-            message = self.extract_value(inputs.get("BROADCAST_INPUT", [1, [11, "message", None]]))
-            self.add_line(f"broadcast({message})")
-            return next_block
-
-        if opcode == "event_broadcastandwait":
-            message = self.extract_value(inputs.get("BROADCAST_INPUT", [1, [11, "message", None]]))
-            self.add_line(f"broadcast_and_wait({message})")
-            return next_block
-
-        if opcode == "control_create_clone_of":
-            clone_option = self.extract_value(inputs.get("CLONE_OPTION", [1, [10, "_myself_"]]))
-            self.add_line(f"create_clone_of({clone_option})")
-            return next_block
-
-        if opcode == "control_delete_this_clone":
-            self.add_line("delete_this_clone()")
-            return next_block
-
-        # Unhandled opcode
-        self.add_line(f"# TODO: {opcode}")
-        return next_block
+                self.add_line("stop_other_scripts()")
+        elif opcode == "looks_gotofrontback":
+            self.add_line("go_to_front()" if self.field(block, "FRONT_BACK", "front") == "front" else "go_to_back()")
+        elif opcode == "looks_goforwardbackwardlayers":
+            fn = "go_forward_layers" if self.field(block, "FORWARD_BACKWARD", "forward") == "forward" else "go_backward_layers"
+            self.add_line(f"{fn}({self.inp(inputs, 'NUM', True)})")
+        elif opcode == "procedures_call":
+            code = block.get("mutation", {}).get("proccode", "")
+            name = self.proc_names.get(code)
+            ids = json.loads(block.get("mutation", {}).get("argumentids", "[]") or "[]")
+            types = re.findall(r"%[snb]", code)
+            args = []
+            for i, aid in enumerate(ids):
+                if i < len(types) and types[i] == "%b":
+                    args.append(self.cond(inputs, aid))
+                else:
+                    args.append(self.inp(inputs, aid))
+            if name:
+                self.add_line(f"{name}({', '.join(args)})")
+            else:
+                self.add_line(f"pass  # call to undefined block {code!r}")
+        elif opcode in ("pen_setPenColorToColor",):
+            self.add_line(f"pen_set_color({self.inp(inputs, 'COLOR')})")
+        elif opcode in REVERSE_STATEMENTS:
+            cands = REVERSE_STATEMENTS[opcode]
+            if opcode == "looks_say":
+                cands = [c for c in cands if c[0] == "say"]
+            self.add_line(self._call_from_table(block, cands))
+        else:
+            self.warnings.append(f"unsupported block {opcode}")
+            self.add_line(f"pass  # unsupported block: {opcode}")
+        return nxt
 
     def decompile_block_chain(self, start_block_id: str, visited: Optional[Set[str]] = None):
-        """Decompile a chain of blocks starting from start_block_id."""
-        current_id = start_block_id
+        current = start_block_id
         seen = set(visited or set())
-        while current_id:
-            if current_id in seen:
-                self.add_line(f"# cycle detected at block {current_id}")
+        while current:
+            if current in seen:
+                self.add_line(f"# cycle detected at block {current}")
                 break
-            seen.add(current_id)
-            current_id = self.decompile_statement(current_id, seen)
+            seen.add(current)
+            current = self.decompile_statement(current, seen)
 
     def find_hat_blocks(self) -> List[str]:
-        """Find all hat blocks (event triggers) that start scripts."""
-        hat_opcodes = {
-            "event_whenflagclicked",
-            "event_whenkeypressed",
-            "event_whenthisspriteclicked",
-            "event_whenbroadcastreceived",
-            "event_whengreaterthan",
-            "event_whenbackdropswitchesto",
-            "control_start_as_clone"
-        }
-
-        hat_blocks = []
-        for block_id, block in self.blocks.items():
-            if block.get("opcode") in hat_opcodes and block.get("topLevel", False):
-                hat_blocks.append(block_id)
-
-        return hat_blocks
-
-    def sanitize_identifier(self, value: str, fallback: str = "script") -> str:
-        """Convert arbitrary Scratch names/messages into valid Python identifiers."""
-        identifier = re.sub(r"\W+", "_", value).strip("_").lower()
-        if not identifier or identifier[0].isdigit():
-            identifier = fallback
-        return identifier
+        return [bid for bid, b in self.blocks.items()
+                if isinstance(b, dict) and b.get("opcode") in HATS and b.get("topLevel", False)]
 
     def hat_decorator(self, block: Dict[str, Any]) -> Tuple[str, str]:
-        """Return a Python DSL decorator and name suffix for a Scratch hat block."""
         opcode = block.get("opcode", "")
-        fields = block.get("fields", {})
-        inputs = block.get("inputs", {})
-
         if opcode == "event_whenflagclicked":
             return "@when_flag_clicked", "flag"
-
         if opcode == "event_whenkeypressed":
-            key = fields.get("KEY_OPTION", ["space", None])[0]
-            return f"@when_key_pressed({repr(str(key))})", f"key_{self.sanitize_identifier(str(key), 'key')}"
-
+            key = self.field(block, "KEY_OPTION", "space")
+            return f"@when_key_pressed({key!r})", f"key_{self.sanitize_identifier(key, 'key').lower()}"
         if opcode == "event_whenthisspriteclicked":
             return "@when_sprite_clicked", "sprite_clicked"
-
+        if opcode == "event_whenstageclicked":
+            return "@when_stage_clicked", "stage_clicked"
         if opcode == "event_whenbroadcastreceived":
-            broadcast = fields.get("BROADCAST_OPTION", ["message", None])[0]
-            suffix = self.sanitize_identifier(str(broadcast), "message")
-            return f"@when_receive({repr(str(broadcast))})", f"receive_{suffix}"
-
+            msg = self.field(block, "BROADCAST_OPTION", "message1")
+            return f"@when_receive({msg!r})", f"receive_{self.sanitize_identifier(msg, 'message').lower()}"
         if opcode == "event_whengreaterthan":
-            sensor = str(fields.get("WHENGREATERTHANMENU", ["LOUDNESS", None])[0]).upper()
-            value = self.extract_value(inputs.get("VALUE", [1, [4, "0"]]))
+            sensor = self.field(block, "WHENGREATERTHANMENU", "LOUDNESS").upper()
+            value = self.inp(block.get("inputs", {}), "VALUE", True)
             if sensor == "TIMER":
                 return f"@when_timer_greater_than({value})", "timer_greater_than"
-            if sensor == "LOUDNESS":
-                return f"@when_loudness_greater_than({value})", "loudness_greater_than"
-            return f"@when_greater_than({repr(sensor)}, {value})", f"{self.sanitize_identifier(sensor, 'value')}_greater_than"
-
+            return f"@when_loudness_greater_than({value})", "loudness_greater_than"
         if opcode == "event_whenbackdropswitchesto":
-            backdrop = fields.get("BACKDROP", ["backdrop1", None])[0]
-            suffix = self.sanitize_identifier(str(backdrop), "backdrop")
-            return f"@when_backdrop_switches_to({repr(str(backdrop))})", f"backdrop_{suffix}"
-
+            bd = self.field(block, "BACKDROP", "backdrop1")
+            return f"@when_backdrop_switches_to({bd!r})", f"backdrop_{self.sanitize_identifier(bd, 'backdrop').lower()}"
         if opcode == "control_start_as_clone":
             return "@when_start_as_clone", "start_as_clone"
-
-        return f"# Unsupported hat: {opcode}", self.sanitize_identifier(opcode, "script")
+        return f"# unsupported hat {opcode}", "script"
 
     def decompile_hat_script(self, hat_id: str):
-        """Decompile one top-level script with its event decorator."""
         block = self.blocks[hat_id]
         decorator, suffix = self.hat_decorator(block)
         self.script_counter += 1
-        func_name = f"{suffix}_{self.script_counter}"
-
         self.add_line(decorator)
-        self.add_line(f"def {func_name}():")
+        self.add_line(f"def {suffix}_{self.script_counter}():")
         self.indent_level += 1
-        next_block = block.get("next")
-        if next_block:
-            self.decompile_block_chain(next_block, visited={hat_id})
-        else:
+        before = len(self.output_lines)
+        if block.get("next"):
+            self.decompile_block_chain(block["next"], visited={hat_id})
+        if len(self.output_lines) == before:
             self.add_line("pass")
         self.indent_level -= 1
 
-    def target_header(self, target: Dict[str, Any]) -> str:
-        """Return the DSL context manager line for a Scratch target."""
+    def decompile_procedure(self, def_id: str):
+        block = self.blocks[def_id]
+        proto_ref = block.get("inputs", {}).get("custom_block", [None, None])[1]
+        proto = self.blocks.get(proto_ref, {})
+        mutation = proto.get("mutation", {})
+        code = mutation.get("proccode", "")
+        name = self.proc_names[code]
+        arg_names = json.loads(mutation.get("argumentnames", "[]") or "[]")
+        warp = str(mutation.get("warp", "false")).lower() == "true"
+        self.arg_names = {}
+        params = []
+        for a in arg_names:
+            ident = self.sanitize_identifier(a, "arg")
+            while ident in params:
+                ident += "_"
+            self.arg_names[a] = ident
+            params.append(ident)
+        self.add_line(f"@custom_block({code!r}, warp={warp})")
+        self.add_line(f"def {name}({', '.join(params)}):")
+        self.indent_level += 1
+        before = len(self.output_lines)
+        if block.get("next"):
+            self.decompile_block_chain(block["next"], visited={def_id})
+        if len(self.output_lines) == before:
+            self.add_line("pass")
+        self.indent_level -= 1
+        self.arg_names = {}
+
+    def target_header(self, target: Dict[str, Any], costumes: List[str], sounds: List[str]) -> str:
         if target.get("isStage", False):
-            return "with stage():"
-        name = target.get("name", "Sprite")
-        return f"with sprite({repr(str(name))}):"
+            parts = []
+            if costumes:
+                parts.append(f"backdrops=[{', '.join(costumes)}]")
+            if sounds:
+                parts.append(f"sounds=[{', '.join(sounds)}]")
+            return f"with stage({', '.join(parts)}):"
+        parts = [repr(str(target.get("name", "Sprite")))]
+        for key, prop in (("x", "x"), ("y", "y"), ("size", "size"), ("direction", "direction")):
+            value = target.get(prop)
+            if value is not None and value != {"x": 0, "y": 0, "size": 100, "direction": 90}[key]:
+                parts.append(f"{key}={value!r}")
+        if target.get("visible") is False:
+            parts.append("visible=False")
+        if costumes:
+            parts.append(f"costumes=[{', '.join(costumes)}]")
+        if sounds:
+            parts.append(f"sounds=[{', '.join(sounds)}]")
+        return f"with sprite({', '.join(parts)}):"
+
+    def _assets(self, target: Dict[str, Any], kind: str) -> List[str]:
+        if not self.asset_dir:
+            return []
+        out = []
+        folder = Path(self.asset_dir)
+        folder.mkdir(parents=True, exist_ok=True)
+        for asset in target.get(kind, []):
+            md5ext = asset.get("md5ext") or f"{asset.get('assetId')}.{asset.get('dataFormat')}"
+            data = self.files.get(md5ext)
+            if data is None:
+                continue
+            safe = self.sanitize_identifier(f"{target.get('name')}_{asset.get('name')}", "asset")
+            path = folder / f"{safe}.{asset.get('dataFormat', 'svg')}"
+            path.write_bytes(data)
+            rel = path.as_posix()
+            if kind == "costumes":
+                cx, cy = asset.get("rotationCenterX", 0), asset.get("rotationCenterY", 0)
+                res = asset.get("bitmapResolution", 1) or 1
+                out.append(repr((asset.get("name"), rel, cx / res, cy / res)))
+            else:
+                out.append(repr((asset.get("name"), rel)))
+        return out
 
     def decompile(self, project: Dict[str, Any]) -> str:
-        """Decompile a Scratch project to Python code."""
-        # If the compiler embedded the original Python source, return it directly.
         meta = project.get("meta", {})
-        if isinstance(meta, dict) and meta.get("pythonSource"):
+        if self.prefer_source and isinstance(meta, dict) and meta.get("pythonSource"):
             return str(meta.get("pythonSource"))
 
-        self.output_lines = []
+        self.output_lines = ["import math", "import random", ""]
         self.script_counter = 0
+        targets = project.get("targets", [])
+        stage = next((t for t in targets if t.get("isStage")), None)
+        global_names = {v[0] for v in (stage or {}).get("variables", {}).values()} | \
+                       {v[0] for v in (stage or {}).get("lists", {}).values()}
+        # Globals keep one identifier everywhere.
+        for name in sorted(global_names):
+            self.ident_for(name)
 
-        for target in project.get("targets", []):
+        for target in sorted(targets, key=lambda t: 0 if t.get("isStage") else 1):
             self.blocks = target.get("blocks", {})
-            self.variables = target.get("variables", {})
+            saved_names = dict(self.names)
+            saved_taken = set(self.taken)
+            self.proc_names = {}
+            for bid, b in self.blocks.items():
+                if isinstance(b, dict) and b.get("opcode") == "procedures_prototype":
+                    code = b.get("mutation", {}).get("proccode", "")
+                    words = [w for w in re.split(r"%[snb]", code)]
+                    base = self.sanitize_identifier("_".join(w.strip() for w in words if w.strip()) or "block", "block").lower()
+                    name = base
+                    k = 2
+                    while name in self.proc_names.values() or name in self.taken:
+                        name = f"{base}_{k}"
+                        k += 1
+                    self.proc_names[code] = name
 
-            # Find and decompile each script
-            hat_blocks = self.find_hat_blocks()
-            if not hat_blocks:
-                continue
-
-            self.add_line(self.target_header(target))
+            costumes = self._assets(target, "costumes")
+            sounds = self._assets(target, "sounds")
+            self.add_line(self.target_header(target, costumes, sounds))
             self.indent_level += 1
-            for hat_id in hat_blocks:
+            start = len(self.output_lines)
+
+            # Stored state: declare() sets initial values without generating blocks.
+            decls = []
+            for var in target.get("variables", {}).values():
+                decls.append(f"{self.ident_for(var[0])}={self.literal(var[1])}")
+            for lst in target.get("lists", {}).values():
+                items = ", ".join(self.literal(v) for v in lst[1])
+                decls.append(f"{self.ident_for(lst[0], 'list')}=[{items}]")
+            if decls:
+                self.add_line("declare(")
+                for d in decls:
+                    self.add_line(f"    {d},")
+                self.add_line(")")
+                self.add_line("")
+
+            for bid, b in self.blocks.items():
+                if isinstance(b, dict) and b.get("opcode") == "procedures_definition" and b.get("topLevel"):
+                    self.decompile_procedure(bid)
+                    self.add_line("")
+            for hat_id in self.find_hat_blocks():
                 self.decompile_hat_script(hat_id)
-                self.add_line("")  # Blank line between scripts
+                self.add_line("")
+            if len(self.output_lines) == start:
+                self.add_line("pass")
             self.indent_level -= 1
             self.add_line("")
+            if not target.get("isStage"):
+                # sprite-local names are free again for the next sprite
+                self.names = {k: v for k, v in self.names.items() if k in saved_names}
+                self.taken = saved_taken
+        return "\n".join(self.output_lines).strip() + "\n"
 
-        return "\n".join(self.output_lines).strip()
 
-
-def decompile_file(sb3_path: str, output_py_path: str) -> Dict[str, Any]:
-    """
-    Decompile an SB3 file to Python code.
-
-    Args:
-        sb3_path: Path to the input SB3 file
-        output_py_path: Path where to save the Python output
-
-    Returns:
-        Dict with keys:
-            - success: bool
-            - python_code: str (the decompiled code)
-            - error: str (if success is False)
-    """
+def decompile_file(sb3_path: str, output_py_path: str, prefer_source: bool = True,
+                   asset_dir: Optional[str] = None) -> Dict[str, Any]:
     try:
-        decompiler = SB3Decompiler()
+        decompiler = SB3Decompiler(prefer_source=prefer_source, asset_dir=asset_dir)
         project = decompiler.load_sb3(sb3_path)
-        python_code = decompiler.decompile(project)
-
-        with open(output_py_path, 'w') as f:
-            f.write(python_code)
-
-        return {
-            "success": True,
-            "python_code": python_code,
-            "error": None
-        }
+        code = decompiler.decompile(project)
+        with open(output_py_path, "w", encoding="utf-8") as f:
+            f.write(code)
+        return {"success": True, "python_code": code, "error": None, "warnings": decompiler.warnings}
     except zipfile.BadZipFile:
-        return {
-            "success": False,
-            "python_code": None,
-            "error": f"Invalid SB3 file: {sb3_path} is not a valid ZIP archive"
-        }
+        return {"success": False, "python_code": None, "error": f"Invalid SB3 file: {sb3_path} is not a valid ZIP archive"}
     except KeyError as e:
-        return {
-            "success": False,
-            "python_code": None,
-            "error": f"Missing expected key in SB3: {e}"
-        }
+        return {"success": False, "python_code": None, "error": f"Missing expected key in SB3: {e}"}
     except Exception as e:
-        return {
-            "success": False,
-            "python_code": None,
-            "error": f"Decompilation error: {str(e)}"
-        }
+        return {"success": False, "python_code": None, "error": f"Decompilation error: {e}"}
 
 
-def decompile_to_string(sb3_path: str) -> Dict[str, Any]:
-    """
-    Decompile an SB3 file to Python code string (without writing to file).
-
-    Args:
-        sb3_path: Path to the input SB3 file
-
-    Returns:
-        Dict with keys:
-            - success: bool
-            - python_code: str (the decompiled code)
-            - error: str (if success is False)
-    """
+def decompile_to_string(sb3_path: str, prefer_source: bool = True) -> Dict[str, Any]:
     try:
-        decompiler = SB3Decompiler()
+        decompiler = SB3Decompiler(prefer_source=prefer_source)
         project = decompiler.load_sb3(sb3_path)
-        python_code = decompiler.decompile(project)
-
-        return {
-            "success": True,
-            "python_code": python_code,
-            "error": None
-        }
+        return {"success": True, "python_code": decompiler.decompile(project), "error": None}
     except Exception as e:
-        return {
-            "success": False,
-            "python_code": None,
-            "error": f"Decompilation error: {str(e)}"
-        }
+        return {"success": False, "python_code": None, "error": f"Decompilation error: {e}"}
 
 
 def main():
-    """CLI entry point."""
-    if len(sys.argv) < 2:
-        print("Usage: python sb3_decompiler.py <input.sb3> [output.py]", file=sys.stderr)
-        print("  If output.py is omitted, prints to stdout", file=sys.stderr)
-        sys.exit(1)
-
-    sb3_path = sys.argv[1]
-
-    if len(sys.argv) >= 3:
-        output_path = sys.argv[2]
-        result = decompile_file(sb3_path, output_path)
-        if result["success"]:
-            print(f"Decompiled to {output_path}")
-            print(result["python_code"])
-        else:
+    import argparse
+    parser = argparse.ArgumentParser(description="Decompile an .sb3 to the Python DSL")
+    parser.add_argument("input")
+    parser.add_argument("output", nargs="?")
+    parser.add_argument("--blocks", action="store_true", help="decompile the blocks even if the Python source is embedded")
+    parser.add_argument("--assets", help="extract costumes/sounds into this folder and reference them")
+    args = parser.parse_args()
+    if args.output:
+        result = decompile_file(args.input, args.output, prefer_source=not args.blocks, asset_dir=args.assets)
+        if not result["success"]:
             print(f"Error: {result['error']}", file=sys.stderr)
             sys.exit(1)
+        print(f"Decompiled to {args.output}")
     else:
-        result = decompile_to_string(sb3_path)
-        if result["success"]:
-            print(result["python_code"])
-        else:
-            print(f"Error: {result['error']}", file=sys.stderr)
+        d = SB3Decompiler(prefer_source=not args.blocks, asset_dir=args.assets)
+        try:
+            print(d.decompile(d.load_sb3(args.input)))
+        except Exception as e:
+            print(f"Error: {e}", file=sys.stderr)
             sys.exit(1)
 
 

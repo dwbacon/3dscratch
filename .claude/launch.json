@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "city-preview",
+      "runtimeExecutable": "bin/scratchpy",
+      "runtimeArgs": ["preview", "games/city3d/city.py", "--no-open"],
+      "port": 8765
+    }
+  ]
+}

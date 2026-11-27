@@ -156,10 +156,10 @@ with sprite("PlayerController", costumes=["assets/sprite_default.svg"], x=0, y=0
         if heading < -180:
             heading += 360
 
-        forward_x = math.sin(heading)
-        forward_y = math.cos(heading)
-        right_x = math.cos(heading)
-        right_y = -math.sin(heading)
+        forward_x = sind(heading)
+        forward_y = cosd(heading)
+        right_x = cosd(heading)
+        right_y = -sind(heading)
 
         if key_pressed("w"):
             move_dx += forward_x * move_speed

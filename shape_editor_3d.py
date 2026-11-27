@@ -152,10 +152,10 @@ with sprite("Editor", x=0, y=0):
 
     @custom_block("update basis", warp=True)
     def update_basis():
-        cy = math.cos(cam_yaw)
-        sy = math.sin(cam_yaw)
-        cp = math.cos(cam_pitch)
-        sp = math.sin(cam_pitch)
+        cy = cosd(cam_yaw)
+        sy = sind(cam_yaw)
+        cp = cosd(cam_pitch)
+        sp = sind(cam_pitch)
         cam_forward_x = sy * cp
         cam_forward_y = sp
         cam_forward_z = cy * cp
@@ -600,9 +600,9 @@ with sprite("Editor", x=0, y=0):
             step = fill_thickness
             if step < 2:
                 step = 2
-            y = int(miny)
-            y_end = int(maxy) + 1
-            for y in range(int(miny), y_end, step):
+            y = math.floor(miny)
+            y_end = math.floor(maxy) + 1
+            for y in range(math.floor(miny), y_end, step):
                 count = 0
                 ix1 = 0
                 ix2 = 0
@@ -1003,11 +1003,11 @@ with sprite("Editor", x=0, y=0):
             if floor_z4 > max_z:
                 max_z = floor_z4
 
-            grid_step_cur = grid_step * (int(cam_y / 200) + 1)
-            x_start = int(min_x / grid_step_cur) * grid_step_cur - grid_step_cur
-            x_end = int(max_x / grid_step_cur) * grid_step_cur + grid_step_cur
-            z_start = int(min_z / grid_step_cur) * grid_step_cur - grid_step_cur
-            z_end = int(max_z / grid_step_cur) * grid_step_cur + grid_step_cur
+            grid_step_cur = grid_step * (math.floor(cam_y / 200) + 1)
+            x_start = math.floor(min_x / grid_step_cur) * grid_step_cur - grid_step_cur
+            x_end = math.floor(max_x / grid_step_cur) * grid_step_cur + grid_step_cur
+            z_start = math.floor(min_z / grid_step_cur) * grid_step_cur - grid_step_cur
+            z_end = math.floor(max_z / grid_step_cur) * grid_step_cur + grid_step_cur
 
             pen_set_color("#303030")
             pen_set_size(1)
@@ -1318,10 +1318,10 @@ with sprite("Editor", x=0, y=0):
         if cam_pitch < -80:
             cam_pitch = -80
 
-        fx = math.sin(cam_yaw)
-        fz = math.cos(cam_yaw)
-        rx = math.cos(cam_yaw)
-        rz = -math.sin(cam_yaw)
+        fx = sind(cam_yaw)
+        fz = cosd(cam_yaw)
+        rx = cosd(cam_yaw)
+        rz = -sind(cam_yaw)
         if key_pressed("w"):
             cam_x += fx * move
             cam_z += fz * move

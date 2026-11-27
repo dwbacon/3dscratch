@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "scratchpy"
+version = "0.2.0"
+description = "Python to Scratch 3 compiler with a headless test runner"
+requires-python = ">=3.9"
+dependencies = []
+
+[project.scripts]
+scratchpy = "scratchpy.cli:main"
+
+[tool.setuptools]
+packages = ["scratchpy", "compiler"]

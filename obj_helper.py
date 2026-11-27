@@ -7122,8 +7122,8 @@ with sprite("OBJ helper", costumes=["assets/sprite_default.svg"], x=-238, y=-178
 
     @custom_block("project helper preview vertices", warp=True)
     def project_helper_preview_vertices():
-        sy = math.sin(preview_angle)
-        cy = math.cos(preview_angle)
+        sy = sind(preview_angle)
+        cy = cosd(preview_angle)
         for i in range(0, len(export_world_vx)):
             tx = export_world_vx[i]
             ty = export_world_vy[i]

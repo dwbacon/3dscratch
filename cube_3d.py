@@ -372,7 +372,7 @@ with sprite("Cube", x=0, y=0):
 
     @custom_block("draw circle %n %n %n", warp=True)
     def draw_circle(cx, cy, r):
-        steps = int((6.28 * r) / (sphere_thickness * 1.2))
+        steps = math.floor((6.28 * r) / (sphere_thickness * 1.2))
         if steps < 6:
             steps = 6
         px = cx + r
@@ -380,8 +380,8 @@ with sprite("Cube", x=0, y=0):
         i = 1
         for i in range(1, steps + 1):
             ang = i * 360 / steps
-            x = cx + r * math.cos(ang)
-            y = cy + r * math.sin(ang)
+            x = cx + r * cosd(ang)
+            y = cy + r * sind(ang)
             clip_screen(px, py, x, y)
             if clip_ok == 1:
                 go_to_xy(clip_x1, clip_y1)
@@ -487,8 +487,8 @@ with sprite("Cube", x=0, y=0):
 
     @custom_block("update view", warp=True)
     def update_view():
-        cam_dir_x = math.sin(cam_yaw)
-        cam_dir_z = math.cos(cam_yaw)
+        cam_dir_x = sind(cam_yaw)
+        cam_dir_z = cosd(cam_yaw)
         cam_right_x = cam_dir_z
         cam_right_z = -cam_dir_x
 
@@ -505,7 +505,7 @@ with sprite("Cube", x=0, y=0):
         span = len1
         if len2 > span:
             span = len2
-        steps = int(span / step_size)
+        steps = math.floor(span / step_size)
         if steps < 1:
             steps = 1
         t = 1
@@ -562,16 +562,16 @@ with sprite("Cube", x=0, y=0):
 
     @custom_block("render scene %n %n %n %n %n %n %n %n", warp=True)
     def render_scene(camx, camy, camz, cam_pitch, cam_yaw, angle_x, angle_y, angle_z):
-        sin_x = math.sin(angle_x)
-        cos_x = math.cos(angle_x)
-        sin_y = math.sin(angle_y)
-        cos_y = math.cos(angle_y)
-        sin_z = math.sin(angle_z)
-        cos_z = math.cos(angle_z)
-        sin_cam_y = math.sin(cam_yaw)
-        cos_cam_y = math.cos(cam_yaw)
-        sin_cam_x = math.sin(cam_pitch)
-        cos_cam_x = math.cos(cam_pitch)
+        sin_x = sind(angle_x)
+        cos_x = cosd(angle_x)
+        sin_y = sind(angle_y)
+        cos_y = cosd(angle_y)
+        sin_z = sind(angle_z)
+        cos_z = cosd(angle_z)
+        sin_cam_y = sind(cam_yaw)
+        cos_cam_y = cosd(cam_yaw)
+        sin_cam_x = sind(cam_pitch)
+        cos_cam_x = cosd(cam_pitch)
 
         pen_clear()
         pen_set_size(floor_thickness)
@@ -731,14 +731,14 @@ with sprite("Cube", x=0, y=0):
             pen_set_size(sphere_thickness)
             pen_set_color("#ffcc88")
             pen_set_color_param("transparency", 0)
-            dir_x = math.sin(cam_yaw)
-            dir_z = math.cos(cam_yaw)
+            dir_x = sind(cam_yaw)
+            dir_z = cosd(cam_yaw)
             right_x = dir_z
             right_z = -dir_x
-            bob = math.sin(walk_phase) * 4
-            swing = math.sin(walk_phase) * 6
-            lift_l = (math.sin(walk_phase) + 1) * 3
-            lift_r = (math.sin(walk_phase + 180) + 1) * 3
+            bob = sind(walk_phase) * 4
+            swing = sind(walk_phase) * 6
+            lift_l = (sind(walk_phase) + 1) * 3
+            lift_r = (sind(walk_phase + 180) + 1) * 3
 
             project_point(player_x, player_y + 26 + bob * 0.5, player_z, camx, camy, camz, sin_cam_y, cos_cam_y, sin_cam_x, cos_cam_x, scale, distance)
             if (out_z + distance) > near_clip:

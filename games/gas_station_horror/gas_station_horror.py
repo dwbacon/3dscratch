@@ -82,10 +82,10 @@ with sprite("Midnight Gas", costumes=["assets/sprite_default.svg"], x=0, y=0):
 
     @custom_block("update camera basis", warp=True)
     def update_basis():
-        cy = math.cos(cam_yaw)
-        sy = math.sin(cam_yaw)
-        cp = math.cos(cam_pitch)
-        sp = math.sin(cam_pitch)
+        cy = cosd(cam_yaw)
+        sy = sind(cam_yaw)
+        cp = cosd(cam_pitch)
+        sp = sind(cam_pitch)
         cam_forward_x = sy * cp
         cam_forward_y = sp
         cam_forward_z = cy * cp
@@ -559,7 +559,7 @@ with sprite("Midnight Gas", costumes=["assets/sprite_default.svg"], x=0, y=0):
         pen_set_size(1)
         pen_set_color("#334155")
         for y in range(-140, 141, 28):
-            stroke_screen(-210, y, 210, y + math.sin(frame + y) * 8)
+            stroke_screen(-210, y, 210, y + sind(frame + y) * 8)
         draw_title_letters()
         pen_set_color("#86efac")
         pen_set_size(2)
@@ -684,17 +684,17 @@ with sprite("Midnight Gas", costumes=["assets/sprite_default.svg"], x=0, y=0):
         step_x = 0
         step_z = 0
         if key_pressed("w"):
-            step_x += math.sin(cam_yaw) * speed
-            step_z += math.cos(cam_yaw) * speed
+            step_x += sind(cam_yaw) * speed
+            step_z += cosd(cam_yaw) * speed
         if key_pressed("s"):
-            step_x -= math.sin(cam_yaw) * speed * 0.75
-            step_z -= math.cos(cam_yaw) * speed * 0.75
+            step_x -= sind(cam_yaw) * speed * 0.75
+            step_z -= cosd(cam_yaw) * speed * 0.75
         if key_pressed("a"):
-            step_x -= math.cos(cam_yaw) * speed * 0.75
-            step_z += math.sin(cam_yaw) * speed * 0.75
+            step_x -= cosd(cam_yaw) * speed * 0.75
+            step_z += sind(cam_yaw) * speed * 0.75
         if key_pressed("d"):
-            step_x += math.cos(cam_yaw) * speed * 0.75
-            step_z -= math.sin(cam_yaw) * speed * 0.75
+            step_x += cosd(cam_yaw) * speed * 0.75
+            step_z -= sind(cam_yaw) * speed * 0.75
         next_x = cam_x + step_x
         next_z = cam_z + step_z
         check_collision(next_x, cam_z)

@@ -33,12 +33,12 @@ with sprite("Spinning Pyramid 3D", costumes=["assets/sprite_default.svg"], x=0, 
 
     @custom_block("project pyramid vertices", warp=True)
     def project_vertices():
-        sin_x = math.sin(angle_x)
-        cos_x = math.cos(angle_x)
-        sin_y = math.sin(angle_y)
-        cos_y = math.cos(angle_y)
-        sin_z = math.sin(angle_z)
-        cos_z = math.cos(angle_z)
+        sin_x = sind(angle_x)
+        cos_x = cosd(angle_x)
+        sin_y = sind(angle_y)
+        cos_y = cosd(angle_y)
+        sin_z = sind(angle_z)
+        cos_z = cosd(angle_z)
 
         for i in range(0, 5):
             x0 = vertex_x[i]
@@ -185,7 +185,7 @@ with sprite("Spinning Pyramid 3D", costumes=["assets/sprite_default.svg"], x=0, 
         while True:
             angle_y = angle_y + 4
             angle_z = angle_z + 1
-            angle_x = 18 + math.sin(angle_y * 2) * 9
+            angle_x = 18 + sind(angle_y * 2) * 9
             project_vertices()
             render_pyramid()
             wait(0.03)

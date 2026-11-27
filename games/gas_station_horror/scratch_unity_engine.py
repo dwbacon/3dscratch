@@ -93,7 +93,7 @@ with sprite("Scratch Unity Engine", costumes=["assets/sprite_default.svg"], x=0,
             y1 = y2
             y2 = t
         pen_set_size(step + 1)
-        for fy in range(int(y1), int(y2) + 1, step):
+        for fy in range(math.floor(y1), math.floor(y2) + 1, step):
             stroke(x1, fy, x2, fy)
 
     @custom_block("set material %n %n %n", warp=True)
@@ -177,12 +177,12 @@ with sprite("Scratch Unity Engine", costumes=["assets/sprite_default.svg"], x=0,
     def tile_at(gx, gz):
         tile_out = 1
         if gx >= 0 and gx < map_w and gz >= 0 and gz < map_h:
-            tile_out = map[int(gz) * map_w + int(gx)]
+            tile_out = map[math.floor(gz) * map_w + math.floor(gx)]
 
     @custom_block("set tile %n %n %n", warp=True)
     def set_tile(gx, gz, value):
         if gx >= 0 and gx < map_w and gz >= 0 and gz < map_h:
-            map[int(gz) * map_w + int(gx)] = value
+            map[math.floor(gz) * map_w + math.floor(gx)] = value
 
     @custom_block("load gas station demo", warp=True)
     def load_gas_station_demo():
@@ -260,14 +260,14 @@ with sprite("Scratch Unity Engine", costumes=["assets/sprite_default.svg"], x=0,
         hit_dist = max_ray_steps * ray_step
         hit_side = 0
         hit_tex = 0
-        ray_x = math.sin(ray_angle)
-        ray_z = math.cos(ray_angle)
+        ray_x = sind(ray_angle)
+        ray_z = cosd(ray_angle)
         for step_i in range(1, max_ray_steps):
             if hit_tile == 0:
                 dist = step_i * ray_step
                 sample_x = player_x + ray_x * dist
                 sample_z = player_z + ray_z * dist
-                tile_at(int(sample_x), int(sample_z))
+                tile_at(math.floor(sample_x), math.floor(sample_z))
                 if tile_out > 0:
                     open_ok = 0
                     if tile_out == 4:
@@ -275,13 +275,13 @@ with sprite("Scratch Unity Engine", costumes=["assets/sprite_default.svg"], x=0,
                             open_ok = 1
                     if open_ok == 0:
                         hit_tile = tile_out
-                        hit_dist = dist * math.cos(ray_angle - player_angle)
-                        if abs(sample_x - int(sample_x) - 0.5) > abs(sample_z - int(sample_z) - 0.5):
+                        hit_dist = dist * cosd(ray_angle - player_angle)
+                        if abs(sample_x - math.floor(sample_x) - 0.5) > abs(sample_z - math.floor(sample_z) - 0.5):
                             hit_side = 1
-                            hit_tex = int(sample_z * 16) % 4
+                            hit_tex = math.floor(sample_z * 16) % 4
                         else:
                             hit_side = 0
-                            hit_tex = int(sample_x * 16) % 4
+                            hit_tex = math.floor(sample_x * 16) % 4
 
     @custom_block("draw wall slice %n %n %n %n", warp=True)
     def draw_wall_slice(screen_x, wall_top, wall_bottom, mat):
@@ -336,8 +336,8 @@ with sprite("Scratch Unity Engine", costumes=["assets/sprite_default.svg"], x=0,
     def project_point(wx, wz):
         dx = wx - player_x
         dz = wz - player_z
-        side = dx * math.cos(player_angle) - dz * math.sin(player_angle)
-        forward = dx * math.sin(player_angle) + dz * math.cos(player_angle)
+        side = dx * cosd(player_angle) - dz * sind(player_angle)
+        forward = dx * sind(player_angle) + dz * cosd(player_angle)
         proj_visible = 0
         if forward > 0.15:
             proj_visible = 1
@@ -361,7 +361,7 @@ with sprite("Scratch Unity Engine", costumes=["assets/sprite_default.svg"], x=0,
                 if kind == 3:
                     set_material(3, 1, 2)
                 pen_set_size(4)
-                for bx in range(int(proj_x - w), int(proj_x + w), 4):
+                for bx in range(math.floor(proj_x - w), math.floor(proj_x + w), 4):
                     stroke(bx, horizon - h / 2, bx, horizon + h / 2)
                 pen_set_color("#020617")
                 pen_set_size(1)
@@ -391,10 +391,10 @@ with sprite("Scratch Unity Engine", costumes=["assets/sprite_default.svg"], x=0,
     def try_move(dx, dz):
         nx = player_x + dx
         nz = player_z + dz
-        tile_at(int(nx), int(player_z))
+        tile_at(math.floor(nx), math.floor(player_z))
         if tile_out == 0 or tile_out == 4:
             player_x = nx
-        tile_at(int(player_x), int(nz))
+        tile_at(math.floor(player_x), math.floor(nz))
         if tile_out == 0 or tile_out == 4:
             player_z = nz
 
@@ -418,17 +418,17 @@ with sprite("Scratch Unity Engine", costumes=["assets/sprite_default.svg"], x=0,
         mx = 0
         mz = 0
         if key_pressed("w"):
-            mx += math.sin(player_angle) * speed
-            mz += math.cos(player_angle) * speed
+            mx += sind(player_angle) * speed
+            mz += cosd(player_angle) * speed
         if key_pressed("s"):
-            mx -= math.sin(player_angle) * speed
-            mz -= math.cos(player_angle) * speed
+            mx -= sind(player_angle) * speed
+            mz -= cosd(player_angle) * speed
         if key_pressed("a"):
-            mx -= math.cos(player_angle) * speed
-            mz += math.sin(player_angle) * speed
+            mx -= cosd(player_angle) * speed
+            mz += sind(player_angle) * speed
         if key_pressed("d"):
-            mx += math.cos(player_angle) * speed
-            mz -= math.sin(player_angle) * speed
+            mx += cosd(player_angle) * speed
+            mz -= sind(player_angle) * speed
         try_move(mx, mz)
 
     @custom_block("toggle modes", warp=True)

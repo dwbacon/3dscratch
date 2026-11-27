@@ -1,0 +1,8 @@
+{
+  "name": "scratchpy-runtime",
+  "private": true,
+  "description": "Headless Scratch VM (TurboWarp) used by scratchpy run/test/bench",
+  "dependencies": {
+    "scratch-vm": "github:TurboWarp/scratch-vm#464a9c68"
+  }
+}

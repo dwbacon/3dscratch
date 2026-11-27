@@ -192,7 +192,7 @@ with sprite("render-maxxing", costumes=["assets/sprite_default.svg"], x=0, y=0):
             y1 = y2
             y2 = tmp
         pen_set_size(step + 1)
-        for fy in range(int(y1), int(y2) + 1, step):
+        for fy in range(math.floor(y1), math.floor(y2) + 1, step):
             stroke(x1, fy, x2, fy)
 
     @custom_block("make texel %n %n %n", warp=True)
@@ -289,8 +289,8 @@ with sprite("render-maxxing", costumes=["assets/sprite_default.svg"], x=0, y=0):
 
     @custom_block("sample texture %n %n %n %n", warp=True)
     def sample_texture(mat, u, v, light):
-        tex_x = abs(int(u)) % 8
-        tex_y = abs(int(v)) % 8
+        tex_x = abs(math.floor(u)) % 8
+        tex_y = abs(math.floor(v)) % 8
         sample_index = mat * 64 + tex_y * 8 + tex_x
         sample_color = texture_rgb[sample_index]
         if mat == 0:
@@ -415,8 +415,8 @@ with sprite("render-maxxing", costumes=["assets/sprite_default.svg"], x=0, y=0):
         wz = verts[vi * 3 + 2]
         dx = wx - px
         dz = wz - pz
-        cam_x = dx * math.cos(pa) - dz * math.sin(pa)
-        cam_z = dx * math.sin(pa) + dz * math.cos(pa)
+        cam_x = dx * cosd(pa) - dz * sind(pa)
+        cam_z = dx * sind(pa) + dz * cosd(pa)
         cam_y = wy - 1.05
         if cam_z < 0.08:
             cam_z = 0.08
@@ -437,8 +437,8 @@ with sprite("render-maxxing", costumes=["assets/sprite_default.svg"], x=0, y=0):
     @custom_block("framebuffer test %n %n %n", warp=True)
     def framebuffer_test(px2, py2, pz2):
         edge_ok = 0
-        fbx = int((px2 + 240) / fb_res)
-        fby = int((py2 + 180) / fb_res)
+        fbx = math.floor((px2 + 240) / fb_res)
+        fby = math.floor((py2 + 180) / fb_res)
         if fbx >= 0 and fbx < fb_w and fby >= 0 and fby < fb_h:
             pix_i = fby * fb_w + fbx
             if time_buffer[pix_i] != frame:
@@ -523,8 +523,8 @@ with sprite("render-maxxing", costumes=["assets/sprite_default.svg"], x=0, y=0):
             max_y = 180
         denom = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
         if abs(denom) > 0.001:
-            for py2 in range(int(min_y), int(max_y) + 1, fb_res):
-                for px2 in range(int(min_x), int(max_x) + 1, fb_res):
+            for py2 in range(math.floor(min_y), math.floor(max_y) + 1, fb_res):
+                for px2 in range(math.floor(min_x), math.floor(max_x) + 1, fb_res):
                     w1 = ((by - cy) * (px2 - cx) + (cx - bx) * (py2 - cy)) / denom
                     w2 = ((cy - ay) * (px2 - cx) + (ax - cx) * (py2 - cy)) / denom
                     w3 = 1 - w1 - w2
@@ -556,12 +556,12 @@ with sprite("render-maxxing", costumes=["assets/sprite_default.svg"], x=0, y=0):
     def tile_at(gx, gz):
         tile_out = 1
         if gx >= 0 and gx < map_w and gz >= 0 and gz < map_h:
-            tile_out = map[int(gz) * map_w + int(gx)]
+            tile_out = map[math.floor(gz) * map_w + math.floor(gx)]
 
     @custom_block("set tile %n %n %n", warp=True)
     def set_tile(gx, gz, val):
         if gx >= 0 and gx < map_w and gz >= 0 and gz < map_h:
-            map[int(gz) * map_w + int(gx)] = val
+            map[math.floor(gz) * map_w + math.floor(gx)] = val
 
     @custom_block("add door %n %n", warp=True)
     def add_door(dx, dz):
@@ -678,8 +678,8 @@ with sprite("render-maxxing", costumes=["assets/sprite_default.svg"], x=0, y=0):
     @custom_block("interact doors", warp=True)
     def interact_doors():
         if lock == 0 and key_pressed("e"):
-            fx = px + math.sin(pa) * 0.95
-            fz = pz + math.cos(pa) * 0.95
+            fx = px + sind(pa) * 0.95
+            fz = pz + cosd(pa) * 0.95
             for di in range(0, len(doors_x)):
                 if abs((doors_x[di] + 0.5) - fx) < 1.2 and abs((doors_z[di] + 0.5) - fz) < 1.2:
                     if doors_target[di] == 0:
@@ -708,10 +708,10 @@ with sprite("render-maxxing", costumes=["assets/sprite_default.svg"], x=0, y=0):
 
     @custom_block("cast dda %n", warp=True)
     def cast_dda(ray_angle):
-        rx = math.sin(ray_angle)
-        rz = math.cos(ray_angle)
-        cell_x = int(px)
-        cell_z = int(pz)
+        rx = sind(ray_angle)
+        rz = cosd(ray_angle)
+        cell_x = math.floor(px)
+        cell_z = math.floor(pz)
         if abs(rx) < 0.001:
             delta_x = 999
         else:
@@ -758,11 +758,11 @@ with sprite("render-maxxing", costumes=["assets/sprite_default.svg"], x=0, y=0):
                         hit_tile = tile_out
                         if hit_side == 0:
                             hit_dist = (cell_x - px + (1 - step_x) / 2) / rx
-                            hit_u = int((pz + hit_dist * rz) * 24) % 24
+                            hit_u = math.floor((pz + hit_dist * rz) * 24) % 24
                         else:
                             hit_dist = (cell_z - pz + (1 - step_z) / 2) / rz
-                            hit_u = int((px + hit_dist * rx) * 24) % 24
-                        hit_dist = hit_dist * math.cos(ray_angle - pa)
+                            hit_u = math.floor((px + hit_dist * rx) * 24) % 24
+                        hit_dist = hit_dist * cosd(ray_angle - pa)
                         hit_x = cell_x
                         hit_z = cell_z
         if hit_dist < 0.08:
@@ -809,7 +809,7 @@ with sprite("render-maxxing", costumes=["assets/sprite_default.svg"], x=0, y=0):
         for row in range(0, 34):
             yy = horizon - row * 6
             dist_row = 120 / (row + 5)
-            sample_texture(7, row + frame, int(dist_row), 72 - row)
+            sample_texture(7, row + frame, math.floor(dist_row), 72 - row)
             pen_set_size(7)
             stroke(-240, yy, 240, yy)
         pen_set_color("#facc15")
@@ -827,8 +827,8 @@ with sprite("render-maxxing", costumes=["assets/sprite_default.svg"], x=0, y=0):
     def project_point(wx, wz):
         dx = wx - px
         dz = wz - pz
-        side = dx * math.cos(pa) - dz * math.sin(pa)
-        forward = dx * math.sin(pa) + dz * math.cos(pa)
+        side = dx * cosd(pa) - dz * sind(pa)
+        forward = dx * sind(pa) + dz * cosd(pa)
         sx = 999
         sy = 999
         if forward > 0.05:
@@ -847,15 +847,15 @@ with sprite("render-maxxing", costumes=["assets/sprite_default.svg"], x=0, y=0):
                 h = 190
             w = h / 3
             if kind == 1:
-                sample_texture(5, frame, int(dist * 10), 96)
+                sample_texture(5, frame, math.floor(dist * 10), 96)
             if kind == 2:
                 sample_texture(9, frame, 0, 100)
             if kind == 3:
-                sample_texture(4, frame, int(dist), 78)
+                sample_texture(4, frame, math.floor(dist), 78)
             if kind == 4:
-                sample_texture(3, frame, int(dist), 86)
+                sample_texture(3, frame, math.floor(dist), 86)
             pen_set_size(5)
-            for xx in range(int(sx - w), int(sx + w), 5):
+            for xx in range(math.floor(sx - w), math.floor(sx + w), 5):
                 stroke(xx, horizon - h, xx, horizon)
             pen_set_color("#05070c")
             pen_set_size(1)
@@ -875,22 +875,22 @@ with sprite("render-maxxing", costumes=["assets/sprite_default.svg"], x=0, y=0):
     def try_move(dx, dz):
         nx = px + dx
         nz = pz + dz
-        tile_at(int(nx), int(pz))
+        tile_at(math.floor(nx), math.floor(pz))
         can_x = 0
         if tile_out == 0:
             can_x = 1
         if tile_out == 4:
-            door_at(int(nx), int(pz))
+            door_at(math.floor(nx), math.floor(pz))
             if door_amount > 0.62:
                 can_x = 1
         if can_x == 1:
             px = nx
-        tile_at(int(px), int(nz))
+        tile_at(math.floor(px), math.floor(nz))
         can_z = 0
         if tile_out == 0:
             can_z = 1
         if tile_out == 4:
-            door_at(int(px), int(nz))
+            door_at(math.floor(px), math.floor(nz))
             if door_amount > 0.62:
                 can_z = 1
         if can_z == 1:
@@ -916,17 +916,17 @@ with sprite("render-maxxing", costumes=["assets/sprite_default.svg"], x=0, y=0):
         mx = 0
         mz = 0
         if key_pressed("w"):
-            mx += math.sin(pa) * speed
-            mz += math.cos(pa) * speed
+            mx += sind(pa) * speed
+            mz += cosd(pa) * speed
         if key_pressed("s"):
-            mx -= math.sin(pa) * speed
-            mz -= math.cos(pa) * speed
+            mx -= sind(pa) * speed
+            mz -= cosd(pa) * speed
         if key_pressed("a"):
-            mx -= math.cos(pa) * speed
-            mz += math.sin(pa) * speed
+            mx -= cosd(pa) * speed
+            mz += sind(pa) * speed
         if key_pressed("d"):
-            mx += math.cos(pa) * speed
-            mz -= math.sin(pa) * speed
+            mx += cosd(pa) * speed
+            mz -= sind(pa) * speed
         try_move(mx, mz)
         interact_doors()
 

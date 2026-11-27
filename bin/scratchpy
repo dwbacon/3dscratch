@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# scratchpy CLI launcher (works from any directory, paths with spaces included)
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+exec python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from scratchpy.cli import main; sys.exit(main(sys.argv[2:]))' "$ROOT" "$@"

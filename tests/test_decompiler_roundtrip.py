@@ -107,7 +107,7 @@ class DecompilerRoundtripTests(unittest.TestCase):
 
         code = SB3Decompiler().decompile(project)
 
-        self.assertEqual(code.count("print('loop')"), 1)
+        self.assertEqual(code.count("say('loop')"), 1)
         self.assertIn("# cycle detected at block say", code)
 
     def test_roundtrip_script_defaults_to_semantic_mode(self):
