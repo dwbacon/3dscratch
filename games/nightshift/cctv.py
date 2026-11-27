@@ -155,9 +155,10 @@ def cctv_update():
     # zoom 2x: the view dollies in along its ray, stopping short of anything solid
     target = 0
     if cc_zoom_on == 1:
-        while target < CC_ZOOM_MAX and map_lo(min(NC - 1, max(0, math.floor((CC_Y[c] + sind(a) * (target + 0.6)) / CELL)
-                                                             * MAP_W + math.floor((CC_X[c] + cosd(a) * (target + 0.6)) / CELL)))) < 1.9:
-            target += 0.25
+        target = CC_ZOOM_MAX
+        while target > 0 and map_lo(math.floor((CC_Y[c] + sind(a) * (target + 0.6)) / CELL) * MAP_W
+                                    + math.floor((CC_X[c] + cosd(a) * (target + 0.6)) / CELL)) > 1.9:
+            target -= 1.5
     cc_zoom += (target - cc_zoom) * min(1, dt * 6)
     # R: hold 2 s to reboot this camera
     if cc_boot_t > 0:

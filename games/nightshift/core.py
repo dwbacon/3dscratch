@@ -59,6 +59,7 @@ def core_new_game():
     story_init()
     npc_init()
     tasks_init()
+    anomaly_init()
     ui_new_game()
     money_init()
     core_init()

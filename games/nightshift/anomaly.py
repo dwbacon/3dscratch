@@ -37,6 +37,9 @@ AN_KIND = [K_AN_JACKET, K_AN_SHOES, K_AN_DRAWING, K_AN_BALLOON, K_AN_DOLL, K_AN_
 AN_FIX = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 3, 2]
 AN_HEAVY = [1, 1, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0]       # changes the map / lights
 AN_SUBTLE = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1]
+# random picks need AN_OK[t] >= act * 2 - 2 (>= 7 when "subtle" is asked): -9 never (the raincoat is
+# scripted), 1 = act 1 only (needs customers), 6 = any act, 7 = any act and subtle
+AN_OK = [-9, 6, 6, 6, 1, 1, 6, 6, 6, 6, 6, 6, 7, 6, 7]
 AN_CAMOK = [0, 0, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 0, 0, 0]       # may be camera-first
 AN_DREAD = [0.06, 0.06, 0.06, 0.06, 0.045, 0.045, 0.045, 0.045, 0.045, 0.06, 0.05, 0.03, 0.012, 0.03, 0.012]
 AN_PICKZ = [1.3, 0.1, 1.35, 1.0, 0.3, 1.4, 0.08, 1.15, 0.5, 0.2, 2.3, 1.2, 1.3, 1.5, 1.15]
@@ -189,8 +192,8 @@ def anomaly_spawn(type_name):
         k = random.randint(0, AN_N - 1)
         for j in range(AN_N):
             u = (k + j) % AN_N
-            if t < 0 and an_on[u] == 0 and u != AT_RAINCOAT and (AN_SUBTLE[u] == 1 or type_name != "subtle"):
-                if (AN_HEAVY[u] == 0 or an_count(1) < (2 if act >= 3 else 1)) and (act < 2 or not (u == AT_POSTER or u == AT_DOLL)):
+            if t < 0 and an_on[u] == 0 and AN_OK[u] >= (7 if type_name == "subtle" else act * 2 - 2):
+                if AN_HEAVY[u] == 0 or an_count(1) < (2 if act >= 3 else 1):
                     t = u
     if t < 0 or an_on[t] != 0 or (t != AT_RAINCOAT and an_count(0) >= an_cap()):
         return 0
@@ -374,7 +377,7 @@ def anomaly_update():
     # scheduled spawns (STORY sets the rate; it also scripts single ones)
     if an_rate > 0:
         an_acc = min(1, an_acc + an_rate / 60 * dt)
-        if an_acc >= 1 and an_count(0) < an_cap() and director_can_spawn(2) == 1:
+        if an_acc >= 1 and an_count(0) < an_cap() and director_can_anomaly() == 1:
             an_acc = 1 - anomaly_spawn("any")
     if an_ever == 0 and act == 1 and clock >= 305:
         anomaly_spawn("raincoat")               # the story never asked: teach it anyway

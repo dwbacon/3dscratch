@@ -23,6 +23,7 @@ except RuntimeUnavailable:
 
 PROGRAM = '''
 TEX = [(i * 7919) % 13 if (i // 40) % 3 else 4 for i in range(6000)]
+TILES = [(i * 31 + i // 7) % 251 for i in range(256)] * 30
 COLORS = [(i * 2654435761) % 16777216 for i in range(1200)] + [0] * 300 + [-5]
 MIXED = [0.5, 1.25, "x", "hello", 3, -1, "", "0"] * 300 + [1e-7, 2.5e300, 0.1, "true"]
 SAME = [(i * 7919) % 13 if (i // 40) % 3 else 4 for i in range(6000)]
@@ -36,7 +37,7 @@ with sprite("Game"):
         h = 0
         for i in range(len(SAME)):
             h = (h * 31 + SAME[i] + TEX[i]) % 1000003
-        print("ready", h, len(COLORS), MIXED[3], COLORS[1])
+        print("ready", h, len(COLORS), MIXED[3], COLORS[1], TILES[300])
 
 with sprite("Other"):
     @when_flag_clicked
@@ -58,7 +59,7 @@ class EncodeTests(unittest.TestCase):
         enc = encode_list(items)
         self.assertIsNotNone(enc)
         palette = enc["palette"]
-        out = decode_text(enc["text"], enc["w"], enc["k"], enc["b"], enc["mode"], palette)
+        out = decode_text(enc["text"], enc["w"], enc["k"], enc["b"], enc["mode"], palette, enc["lz"])
         self.assertEqual(json.dumps(items), json.dumps(out))
         self.assertTrue(set(enc["text"]) <= set(ALPHABET))
 
@@ -72,6 +73,11 @@ class EncodeTests(unittest.TestCase):
         self.roundtrip([rnd.randrange(0, 5000) for _ in range(9000)])           # w=3 palette/direct
         self.roundtrip(sum(([v] * rnd.randrange(1, 300) for v in range(200)), []))  # long runs
         self.roundtrip([1, 1.5, 1, 1.5, "1", 1])                                 # types never merge
+        tile = [rnd.randrange(0, 300) for _ in range(64)]
+        self.roundtrip(tile * 40 + [7] * 30 + tile[:10] * 3)                    # long repeats: lz matches
+        enc = encode_list(tile * 200)
+        self.assertEqual(1, enc["lz"])
+        self.roundtrip([1, 2, 1, 2, 1, 2, 1, 2, 2, 2, 2, 1, 2, 1, 2, 1])          # overlapping matches
 
     def test_alphabet_is_case_and_json_safe(self):
         self.assertEqual(len(set(ALPHABET.lower())), len(ALPHABET))
@@ -91,7 +97,8 @@ class PackedRuntimeTests(unittest.TestCase):
         c_off, plain = self.compile("off")
         c_on, packed = self.compile("on")
         packed_names = {p["name"] for p in c_on.pack_report["packed"]}
-        self.assertTrue({"SAME", "COLORS", "MIXED"} <= packed_names, c_on.pack_report)
+        self.assertTrue({"SAME", "COLORS", "MIXED", "TILES"} <= packed_names, c_on.pack_report)
+        self.assertTrue(any(p["name"] == "TILES" and p["mode"].endswith("+lz") for p in c_on.pack_report["packed"]))
         self.assertIn(("TEX", "SAME"), c_on.pack_report["merged"])  # identical list stored once
         self.assertLess(len(json.dumps(packed)), len(json.dumps(plain)))
         expected = lists_in(plain)
@@ -108,7 +115,7 @@ class PackedRuntimeTests(unittest.TestCase):
                     if label == "on":
                         stage = r["targets"]["Stage"]
                         self.assertEqual("1", str(stage["variables"]["load_done"]))
-                        for name in ("SAME", "COLORS", "MIXED"):
+                        for name in ("SAME", "COLORS", "MIXED", "TILES"):
                             self.assertEqual(json.dumps(expected[name]), json.dumps(stage["lists"][name]),
                                              f"{name} differs after decoding (jit={jit})")
         for key in outs:

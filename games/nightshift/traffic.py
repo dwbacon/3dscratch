@@ -36,7 +36,7 @@ from money import money_fmt
 _TR_KINDS = [K_CAR_SEDAN, K_CAR_PICKUP, K_CAR_MINIVAN, K_CAR_HATCH, K_TRUCK_SEMI, K_DELIVERY_TRUCK]
 TR_KIND = [k if (k < N_KINDS and MODEL_COUNT[k] > 0) else 14 for k in _TR_KINDS]
 TR_HALF = [2.3, 2.65, 2.5, 2.05, 8.0, 3.7]           # half length (m)
-TR_ARM = [h * 0.62 for h in TR_HALF]                  # centre -> rear axle (steering pivot)
+TR_ARM = [h * 0.0 for h in TR_HALF]                  # centre -> rear axle (steering pivot)
 TY_SEMI, TY_TRUCK = 4, 5
 TR_PAINTS = [0, 1, 2, 4, 7, 11] + ([32, 33, 34, 35, 36] if len(VARIANT_RGB) > 36 else [])
 TR_NPAINT = len(TR_PAINTS)
@@ -71,7 +71,7 @@ TR_SEGS = [
     [(-3.0, EB, 0), (2.0, -1.3, 0), (3.3, 0.3, 0)],                                     # 0 EB turn-in
     [(10.5, WB, 0), (7.4, -4.9, 0), (5.4, -3.5, 0), (4.0, -1.4, 0), (3.5, 0.2, 0)],     # 1 WB turn-in
     [(4.4, 1.6, 0), (5.5, 2.35, 0), (6.6, NL, 0)],                                       # 2 into the north lane
-    [(3.2, 2.0, 0), (3.2, 3.4, 0), (3.9, 4.9, 0), (5.2, 5.8, 0), (6.6, SL, 0), (8.0, SL, 0)],   # 3 south lane
+    [(3.2, 2.0, 0), (3.1, 3.6, 0), (3.5, 5.0, 0), (4.5, 5.9, 0), (5.9, SL, 0), (7.4, SL, 0)],   # 3 south lane
     [(11.4, NL, 0), (14.4, 4.35, 0), (17.4, SL, 0)],                                    # 4 gap north -> south
     [(11.4, SL, 0), (14.4, 4.35, 0), (17.4, NL, 0)],                                    # 5 gap south -> north
     [(TR_SPOT_X[0], NL, F_STOP)],                                                          # 6 stop pump 1
@@ -559,12 +559,12 @@ def tr_drive(c):
     dy = wy - y
     dist = math.sqrt(dx * dx + dy * dy)
     rev = 1 if fl % 4 >= 2 else 0
-    want = atan2d(dy, dx) + 180 * rev
     y0 = obj_yaw[o]
+    want = atan2d(dy, dx) + 180 * rev
     err = (want - y0 + 540) % 360 - 180
     ae = abs(err)
     cur = tr_v[c - 1]
-    turn = (cur + 0.6) / TURN_R * 57.3 * dt
+    turn = max(cur, 0.6) / TURN_R * 57.3 * dt
     if err > turn:
         err = turn
     if err < -turn:
@@ -579,7 +579,7 @@ def tr_drive(c):
     # speed target: cruise on the road, crawl in the lot / alley, slow into turns and stops
     vt = tr_vmax[c - 1]
     if y > -1.2:
-        vt = 3.6 if rev == 0 else 1.6
+        vt = 4.5 if rev == 0 else 1.6
     if ae > 8:
         vt = min(vt, 1.4 + 7 * max(0, 1 - ae / 90))
     if fl % 2 == 1 or fl % 16 >= 4:
@@ -630,7 +630,7 @@ def tr_drive(c):
     tr_t[c - 1] += dt
     acc = 1.5
     if y > -1.2:
-        acc = max(0.4, cur * 0.2)
+        acc = max(0.5, cur * 0.3)
     if fl % 8 >= 4:
         acc = 0.6
     if fl % 2 == 1 or fl % 16 >= 8:

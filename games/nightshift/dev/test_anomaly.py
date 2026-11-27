@@ -33,8 +33,8 @@ TYB = LEGEND.index("B")
 TYW = LEGEND.index("w")
 TYS = LEGEND.index("S")
 # per anomaly type: where to stand (cells) to look at its source / effect
-AN_TV_X = [21.5, 29.0, 12.5, 29.0, 31.0, 41.0, 25.5, 40.2, 9.5, 30.0, 36.0, 41.0, 38.5, 0, 12.0]
-AN_TV_Y = [36.5, 22.0, 28.7, 33.5, 24.5, 22.0, 37.5, 36.0, 16.5, 10.5, 27.0, 24.5, 22.0, 0, 17.0]
+AN_TV_X = [21.6, 29.0, 12.5, 29.0, 31.0, 41.0, 25.5, 40.2, 9.5, 30.0, 36.0, 41.0, 38.5, 0, 12.0]
+AN_TV_Y = [34.4, 22.0, 28.7, 33.5, 24.5, 22.0, 37.5, 36.0, 16.5, 10.5, 27.0, 24.5, 22.0, 0, 17.0]
 N_CAM_STEPS = 11
 EXTRA = 6
 
@@ -150,6 +150,10 @@ def setup_step(s):
             print("step " + str(s) + ": rate 60/min (cap " + str(an_cap()) + ")")
         elif e == 5:
             check("cap respected", an_count(0) <= an_cap())
+            anomaly_set_rate(0)
+            anomaly_clear_all()
+            check("subtle spawn", anomaly_spawn("subtle") == 1 and an_on[AT_CHAIR] + an_on[AT_HAND] == 1)
+            check("cap blocks a 2nd before 11:30 PM", anomaly_spawn("any") == 0)
             print("step " + str(s) + ": busy " + str(an_count(0)) + "  " + t_dbg())
 
 

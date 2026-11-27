@@ -44,6 +44,7 @@ PROJECT_DIR = SCRIPT_DIR.parent
 ASSETS_DIR = PROJECT_DIR / "assets"
 
 RAD = 180.0 / math.pi
+AUTO_COMPACT_BYTES = 4 * 1024 * 1024  # pack="auto" adds short locals + dropped shadows above this
 DATA_LIST_COPY_THRESHOLD = 16   # mutable constant lists bigger than this are restored from a hidden data list
 
 
@@ -2736,6 +2737,10 @@ class SB3Compiler:
         pragma = read_pragma(python_code)
         if self.pack is None:
             self.pack = pragma.get("pack", "auto")
+        # auto: if the project would be close to Scratch's 5 MB limit, also apply the
+        # other game-lossless compactions (short local names, no hidden shadows)
+        auto_compact = self.pack == "auto" and self.short_locals is None and self.drop_shadows is None \
+            and not pragma.get("short_locals") is False
         if self.short_locals is None:
             self.short_locals = pragma.get("short_locals", False)
         if self.drop_shadows is None:
@@ -2744,7 +2749,17 @@ class SB3Compiler:
         finalize_load_vars(self, bool(self.pack_report.get("packed")))
         if self.short_locals:
             self.pack_report["short_locals_saved"] = short_local_names(self)
-        return self.build_project(python_code)
+        project = self.build_project(python_code)
+        if auto_compact and not (self.short_locals and self.drop_shadows):
+            size = len(json.dumps(project, separators=(",", ":")))
+            if size > AUTO_COMPACT_BYTES:
+                self.pack_report["auto_compact"] = size
+                if not self.short_locals:
+                    self.short_locals = True
+                    self.pack_report["short_locals_saved"] = short_local_names(self)
+                self.drop_shadows = True
+                project = self.build_project(python_code)
+        return project
 
     def build_project(self, python_code: str) -> Dict[str, Any]:
         # Stage first, then sprites in declaration order.

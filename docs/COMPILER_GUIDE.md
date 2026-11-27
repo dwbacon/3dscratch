@@ -131,6 +131,8 @@ are identical to the unpacked ones (values and types).
 
 * `pack="auto"` (default): pack only when the whole project saves at least
   64 KB, and only lists that save 2 KB each. Small programs are unchanged.
+  If the project is still over 4 MB, auto also turns on `short-locals` and
+  `drop-shadows` (below).
 * `pack="on"` / `pack="off"`: always / never. Choose with
   `scratchpy build --pack on|off|auto`, or a pragma in the main file:
   `# scratchpy: pack=on short-locals`.
@@ -152,6 +154,10 @@ are identical to the unpacked ones (values and types).
   read a packed list. Decoding runs once per session (later green flags skip it).
 * `--short-locals` (or the pragma) names function locals `var` instead of
   `func.var` (`var2`... on clashes): a smaller project.json, same behaviour.
+* `--drop-shadows` (or the pragma) omits the text boxes Scratch keeps under
+  reporters (`[3, block, [10, ""]]` becomes `[2, block]`). Runtime-identical;
+  in the editor, dragging such a reporter out leaves an empty slot.
+* `# scratchpy: compact` = `pack=on short-locals drop-shadows`.
 * `scratchpy stats game.py --size` shows where the bytes go (per list, opcode,
   procedure); `dev/size_report.py` does the same for a .py/.sb3/project.json. `declare(score=0, names=["a"])` sets the stored value of variables
 and lists without generating blocks.

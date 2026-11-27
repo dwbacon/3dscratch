@@ -9,7 +9,7 @@ def story_event(name, value):          # STORY
     pass
 
 
-def director_can_spawn(cost):          # STORY
+def director_can_anomaly():            # STORY (load budget + closing-chore pause)
     return 1
 
 

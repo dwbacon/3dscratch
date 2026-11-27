@@ -436,8 +436,8 @@ _R3_ID_CARD = [
 # 160 K_AN_JACKET: child's yellow raincoat on a hook, back at x = 0, dripping (7)
 _R3_AN_JACKET = [
     (0.02, 0.0, 0.02, 0.012, 1.50, 1.54, _R3_DARK, _R3_DARK, 0, 0, 0, 1),                    # hook
-    (0.06, 0.0, 0.055, 0.085, 1.34, 1.50, _R3_YELLOW, _R3_YELLOW, 0, 1, 0, 0),               # hood
-    (0.07, 0.0, 0.06, 0.14, 0.92, 1.36, _R3_YELLOW, _R3_YELLOW_D, 0, 0, 0, 0),               # coat
+    (0.06, 0.0, 0.055, 0.085, 1.34, 1.50, _R3_YELLOW, _R3_YELLOW, 0, 1, 0, 2),               # hood (glows: reads in the dark corner)
+    (0.07, 0.0, 0.06, 0.14, 0.92, 1.36, _R3_YELLOW, _R3_YELLOW_D, 0, 0, 0, 2),               # coat (glows)
     (0.07, -0.16, 0.04, 0.035, 1.00, 1.34, _R3_YELLOW_D, _R3_YELLOW, 0, 1, 0, 0),            # sleeves
     (0.07, 0.16, 0.04, 0.035, 1.00, 1.34, _R3_YELLOW_D, _R3_YELLOW, 0, 1, 0, 0),
     (0.131, 0.0, 0.004, 0.012, 0.98, 1.30, (40, 40, 44), (40, 40, 44), 0, 0, 0, 1),           # toggles strip
