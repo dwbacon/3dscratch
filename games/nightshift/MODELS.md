@@ -323,3 +323,11 @@ Showroom: `bin/scratchpy run games/nightshift/dev/test_models.py --frames 24 --p
 (one page per frame: people front/3/4/back, close-ups, props, pose variants,
 pump/car/dumpster, decor, pages 12-17 the content-pass models, then the 9 viewmodels).
 In-engine check of the placements: `bin/scratchpy run games/nightshift/dev/test_content.py --frames 30 --full --png out.png --png-every 2`.
+
+### Renderer notes (round 2)
+* Per-face wall tables `FACE_*` are baked at compile time; glass overlays (`GLASS_CT`) draw
+  signs/handprints on windows after objects; floors use `FQ`/`FMC`/`FMT` (near quadrant,
+  mid cell, far type colors); textured decals use `DEC_*`.
+* `render_world` reads `act`: act >= 3 swaps to the act-3 tile rows (handprints, DANNY door, mirror).
+* Measure frame cost with `dev/bench_game.py` (skips the menu, turns at five spots);
+  `bench game.py` alone only measures the menu.

@@ -24,13 +24,13 @@ Round-2 constants (renderer + level):
   SPOT_SHED_X/Y            standing spot at Ray's shed door (door face at y = 47 * CELL)
   TY_SHED .. TY_FILING     type ids of the appended cell types
   BANDS / A3_TILE          TILE_BANDS / ACT3_TILE extended with renderer-only tile ids >= N_WALL_TILES
-  FACE_G, FACE_U0, FACE_US per-face wall mapping, face = cell * 4 + side (0 east, 1 west, 2 south,
+  FACE_G, FACE_R, RUN_*    per-face wall mapping, face = cell * 4 + side (0 east, 1 west, 2 south,
                            3 north face): FACE_G = row of TV4 (4 per-meter variants, -1 = flat),
-                           FACE_US = 0 world-aligned 1 m tiles, > 0 tiles per meter from FACE_U0
-                           (decor runs, doors, shed door), < 0 the same but the tile id advances per
-                           repeat (the LAST STOP logo)
+                           FACE_R = -1 world-aligned 1 m tiles, else a run: RUN_US > 0 tiles per
+                           meter from RUN_U0 (decor runs, doors, shed door), < 0 the same but the
+                           tile id advances per repeat (the LAST STOP logo)
   TV4                      tile rows; the second half is the act-3 copy (ACT3_TILE applied)
-  GLASS_FT                 per face: glass texture slot for windows / glass doors (GL_TILES)
+  GLASS_CT                 per cell: glass texture slot for windows / glass doors (GL_TILES)
   FQ / FMC / FMT           floor materials per cell quadrant / per cell / per type (floors.png)
   CM / CMF                 ceiling materials per cell / far (floors.png ceilings, troffer grid)
   DEC_TEX / DEC_AVG_*      8x8 decal textures from decals.png and their average colors
@@ -248,11 +248,12 @@ _CANOPY_X = [9, 15, 21, 27, 33, 39]
 _CANOPY_Y = [5, 8]
 _LIGHTS = ([(x + 1.0, y + 0.5, 3.25, 0.95, 0.99, 1.02, 4.0, 8.0, 0, 1.0) for y in _TROFFER_Y for x in _TROFFER_X] +
            [(x + 0.5, y + 0.5, 4.72, 2.6, 2.6, 2.6, 3.0, 8.5, 1, 3.0) for y in _CANOPY_Y for x in _CANOPY_X] +
-           [(8.5, 35.5, 2.75, 2.6, 2.0, 1.3, 3.0, 7.0, 2, 1.0), (19.5, 33.5, 2.75, 2.6, 2.0, 1.3, 3.0, 7.0, 2, 1.0),
-            (26.5, 39.5, 2.75, 2.0, 1.5, 1.0, 2.6, 6.0, 2, 1.0), (12.5, 40.0, 2.75, 1.6, 1.2, 0.8, 2.4, 5.0, 2, 1.0)] +
+           [(8.5, 35.5, 2.75, 3.38, 2.6, 1.69, 3, 8.05, 2, 1), (19.5, 33.5, 2.75, 3.38, 2.6, 1.69, 3, 8.05, 2, 1),
+            (26.5, 39.5, 2.75, 2.6, 1.95, 1.3, 2.6, 6.9, 2, 1), (12.5, 40, 2.75, 2.08, 1.56, 1.04, 2.4, 5.75, 2, 1)] +
            [(38.5, 37.5, 2.85, 1.7, 1.8, 1.85, 3.2, 7.0, 3, 1.0), (25.5, 38.5, 2.65, 1.5, 1.6, 1.6, 2.6, 5.0, 3, 1.0)] +
            [(x + 0.5, 29.4, 1.2, 0.3, 0.45, 0.56, 1.2, 3.0, 4, 1.0) for x in range(4, 30, 3)] +
-           [(9.5, 43.05, 3.0, 1.8, 1.1, 0.44, 2.6, 8.0, 5, 1.0), (16.0, 46.4, 2.35, 1.7, 1.15, 0.55, 2.0, 5.5, 5, 1.0)] +
+           [(9.5, 43.05, 3, 2.88, 1.76, 0.7, 2.6, 10.4, 5, 1), (16, 46.4, 2.35, 2.72, 1.84, 0.88, 2, 7.15, 5, 1),
+            (28.5, 43.1, 2.6, 2.24, 1.36, 0.56, 2.2, 9.1, 5, 1), (40.5, 43.1, 2.6, 2.24, 1.36, 0.56, 2.2, 9.1, 5, 1)] +
            [(41.5, 33.6, 1.45, 1.6, 1.25, 0.7, 1.3, 4.5, 6, 1.0)] +
            [(23.0, 14.2, 2.55, 2.4, 0.56, 0.28, 2.4, 7.0, 7, 1.0), (10.0, 41.6, 2.4, 2.4, 0.56, 0.28, 2.4, 7.0, 7, 1.0),
             (32.0, 30.4, 2.6, 2.0, 0.48, 0.24, 2.2, 6.0, 7, 1.0), (34.6, 36.5, 2.4, 1.8, 0.44, 0.22, 2.0, 6.0, 7, 1.0)] +
@@ -529,17 +530,22 @@ _FRIGHT = [(min([j for j in range(1, 16) if _FPOS[f] + j >= (MAP_W if f % 4 >= 2
 _FREP = [(5 if _FROW[f][1] == 2 else max(1, round((_FLEFT[f] + _FRIGHT[f] + 1) * CELL))) for f in range(NC * 4)]
 # stretched: u = frac((along - FACE_U0) * FACE_US); logo: a = (FACE_U0 - along) * -FACE_US
 # (the logo is seen from the north, so it runs right to left in world x)
-FACE_U0 = [((_FPOS[f] - _FLEFT[f]) * CELL if _FROW[f][1] == 1 else (_FPOS[f] + _FRIGHT[f] + 1) * CELL)
-           if _FROW[f][1] > 0 else 0 for f in range(NC * 4)]
-FACE_US = [(_FREP[f] / ((_FLEFT[f] + _FRIGHT[f] + 1) * CELL) * (-1 if _FROW[f][1] == 2 else 1))
-           if _FROW[f][1] > 0 else 0 for f in range(NC * 4)]
+_FU0 = [((_FPOS[f] - _FLEFT[f]) * CELL if _FROW[f][1] == 1 else (_FPOS[f] + _FRIGHT[f] + 1) * CELL)
+        if _FROW[f][1] > 0 else 0 for f in range(NC * 4)]
+_FUS = [(_FREP[f] / ((_FLEFT[f] + _FRIGHT[f] + 1) * CELL) * (-1 if _FROW[f][1] == 2 else 1))
+        if _FROW[f][1] > 0 else 0 for f in range(NC * 4)]
+# stretched faces share a small run table: FACE_R[face] = run id (-1 = world-aligned)
+_FRUNS = [f for f in range(NC * 4) if _FROW[f][1] > 0]
+FACE_R = [(_FRUNS.index(f) if _FROW[f][1] > 0 else -1) for f in range(NC * 4)]
+RUN_U0 = [_FU0[f] for f in _FRUNS]
+RUN_US = [_FUS[f] for f in _FRUNS]
 # glass (windows, front doors): texture slot per face; texels equal to plain night glass are
 # skipped, so only signs, handprints and frames are drawn over what is seen through the glass
 GL_TILES = [T_GLASS, T_GLASS_DECAL, T_GLASS_HANDS, T_GLASS_DOOR, T_GLASS_DOOR_HANDS]
 GL_A3 = [2, 1, 2, 4, 4]
 _GL_DECAL_CX = [16, 17, 26, 27]
-GLASS_FT = [(3 if TYPE[f // 4] == TY_DOOR_FRONT else 1 if (f // 4) % MAP_W in _GL_DECAL_CX else 0)
-            if (TYPE[f // 4] in (TY_WINDOW, TY_DOOR_FRONT) and f % 4 >= 2) else -1 for f in range(NC * 4)]
+GLASS_CT = [(3 if TYPE[c] == TY_DOOR_FRONT else 1 if c % MAP_W in _GL_DECAL_CX else 0)
+            if TYPE[c] in (TY_WINDOW, TY_DOOR_FRONT) else -1 for c in range(NC)]
 _GL0 = _WALLS[T_GLASS * TEXELS:(T_GLASS + 1) * TEXELS]
 GTQ = [(TEXQ[t * TEXELS + i] if (abs(((_WALLS[t * TEXELS + i] >> 16) & 255) - ((_GL0[i] >> 16) & 255)) +
                                  abs(((_WALLS[t * TEXELS + i] >> 8) & 255) - ((_GL0[i] >> 8) & 255)) +

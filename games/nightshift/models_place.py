@@ -41,7 +41,7 @@ _PL_BASE = (
        (K_EXIT_SIGN, SPOT_EXIT_X, 42 * CELL - 0.04, 2.25, 270),
        (K_EXIT_SIGN, SPOT_BACK_DOOR_X, 31 * CELL - 0.04, 2.25, 270)]
     # office: chair at the desk, filing cabinet on the west wall, schedule board; clipping in the back room
-    + [(K_OFFICE_CHAIR, 40 * CELL, 34.8 * CELL, 0, 270), (K_FILE_CAB, 34 * CELL + 0.25, 40 * CELL, 0, 0),
+    + [(K_OFFICE_CHAIR, 40 * CELL, 34.8 * CELL, 0, 270),
        (K_NOTE_BOARD, 26.2 * CELL, 32 * CELL + 0.02, 1.3, 90)]
     # restroom: sink on the north wall, toilet against the south wall
     + [(K_SINK, 25.5 * CELL, 36 * CELL + 0.25, 0, 90), (K_TOILET, 27 * CELL, 42 * CELL - 0.38, 0, 270)]

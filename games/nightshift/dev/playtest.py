@@ -150,22 +150,116 @@ def bot_open_door(d):
             py = py + (DOOR_Y[d] - py) * 0.3
 
 
+def bot_make_grid():
+    """Cells whose centre a player (RADIUS) can stand on, all doors counted open."""
+    global bot_fd_target
+    for d in range(N_DOORS):
+        bot_door_save[d] = door_open[d]
+        door_open[d] = 1
+    for i in range(len(obj_k)):           # people move: they are not walls
+        bot_hide_save[i] = obj_hide[i]
+        k = obj_k[i]
+        if k == 0 or k == 1 or k == 3 or (k >= 21 and k <= 24):
+            obj_hide[i] = 1
+    for c in range(NCELL):
+        bot_grid[c] = walkable((c % MAP_W + 0.5) * CELL, (math.floor(c / MAP_W) + 0.5) * CELL, RADIUS - 0.03)
+        if DOOR_ID[c] == 0:
+            bot_grid[c] = 0                # the front doors never let you out (story rule)
+    for d in range(N_DOORS):
+        door_open[d] = bot_door_save[d]
+    for i in range(len(obj_k)):
+        obj_hide[i] = bot_hide_save[i]
+    bot_fd_target = -1
+
+
+def bot_snap(c):
+    if c < 0:
+        return -1
+    if bot_grid[c] == 1:
+        return c
+    cx = c % MAP_W
+    cy = math.floor(c / MAP_W)
+    for r in range(1, 4):
+        for k in range(8):
+            nx = cx + NPC_DX[k] * r
+            ny = cy + NPC_DY[k] * r
+            if nx >= 0 and ny >= 0 and nx < MAP_W and ny < MAP_H:
+                if bot_grid[ny * MAP_W + nx] == 1:
+                    return ny * MAP_W + nx
+    return -1
+
+
+def bot_bfs(tc):
+    """4-connected distance field to cell tc over bot_grid."""
+    global bot_fd_target
+    bot_fd_target = tc
+    for i in range(NCELL):
+        bot_fd[i] = -1
+    if tc < 0:
+        return
+    bot_fd[tc] = 0
+    bot_q[0] = tc
+    head = 0
+    tail = 1
+    while head < tail:
+        c = bot_q[head]
+        head += 1
+        d = bot_fd[c] + 1
+        for k in range(4):
+            m = c + NPC_DY[k] * MAP_W + NPC_DX[k]
+            if m >= 0 and m < NCELL:
+                if bot_grid[m] == 1 and bot_fd[m] == -1:
+                    bot_fd[m] = d
+                    bot_q[tail] = m
+                    tail += 1
+
+
+def bot_best(c):
+    """direction 0..7 descending bot_fd from c (no corner cutting), or -1."""
+    bd = bot_fd[c]
+    cx = c % MAP_W
+    cy = math.floor(c / MAP_W)
+    best = -1
+    bg = 0
+    for k in range(8):
+        nx = cx + NPC_DX[k]
+        ny = cy + NPC_DY[k]
+        if nx >= 0 and ny >= 0 and nx < MAP_W and ny < MAP_H:
+            nd = bot_fd[ny * MAP_W + nx]
+            if nd >= 0:
+                g = bd - nd
+                if k >= 4:
+                    g = g * 0.7071
+                    if bot_fd[cy * MAP_W + nx] < 0 or bot_fd[ny * MAP_W + cx] < 0:
+                        g = 0
+                if g > bg:
+                    bg = g
+                    best = k
+    return best
+
+
 def bot_walk(x, y, speed):
     """Walk toward (x, y) along the grid path; 1 = arrived. Opens closed doors on the way."""
-    global px, py, yaw, pitch, moving, noise, running, bot_stuck_t
+    global px, py, yaw, pitch, moving, noise, running, bot_stuck_t, bot_stucks
     dx = x - px
     dy = y - py
     dist = math.sqrt(dx * dx + dy * dy)
     if dist < 0.1:
         return 1
     c = npc_cell(px, py)
-    tc = npc_snap(npc_cell(x, y))
+    tc = bot_snap(npc_cell(x, y))
     ax = x
     ay = y
     if dist > CELL * 0.9 and c >= 0 and tc >= 0:
-        base = npc_field(tc) * NCELL
-        if npc_fd[base + c] > 0:
-            k = npc_best(base, c)
+        if bot_fd_target != tc:
+            bot_bfs(tc)
+        if bot_fd[c] < 0:
+            c = bot_snap(c)             # standing between grid cells: head for the nearest one
+            if c >= 0:
+                ax = (c % MAP_W + 0.5) * CELL
+                ay = (math.floor(c / MAP_W) + 0.5) * CELL
+        elif bot_fd[c] > 0:
+            k = bot_best(c)
             if k >= 0:
                 c1 = c + NPC_DY[k] * MAP_W + NPC_DX[k]
                 dr = npc_door_closed(c1)
@@ -174,15 +268,13 @@ def bot_walk(x, y, speed):
                     return 0
                 ax = (c1 % MAP_W + 0.5) * CELL
                 ay = (math.floor(c1 / MAP_W) + 0.5) * CELL
-                k2 = npc_best(base, c1)
-                if k2 == k:
+                if bot_best(c1) == k:
                     c2 = c1 + NPC_DY[k] * MAP_W + NPC_DX[k]
-                    if npc_door_closed(c2) < 0 and npc_fd[base + c2] >= 0:
+                    if npc_door_closed(c2) < 0 and bot_fd[c2] >= 0:
                         ax = (c2 % MAP_W + 0.5) * CELL
                         ay = (math.floor(c2 / MAP_W) + 0.5) * CELL
     mdx = ax - px
     mdy = ay - py
-
     md = math.sqrt(mdx * mdx + mdy * mdy) + 0.0001
     step = min(speed * dt, md)
     mx = mdx / md * step
@@ -204,14 +296,6 @@ def bot_walk(x, y, speed):
         sx = max(-step, min(step, ax - px))
         if walkable(px + sx, py, RADIUS) == 1:
             px += sx
-    if abs(px - ox) + abs(py - oy) < step * 0.3 and step > 0 and bot_stuck_t > 0.5:
-        # still blocked by a prop: sidestep (the way a player strafes around it)
-        if walkable(px - my, py + mx, RADIUS) == 1:
-            px -= my
-            py += mx
-        elif walkable(px + my, py - mx, RADIUS) == 1:
-            px += my
-            py -= mx
     yaw = atan2d(mdy, mdx)
     pitch = 0
     moving = 1
@@ -223,7 +307,14 @@ def bot_walk(x, y, speed):
         bot_stuck_t += dt
         if bot_stuck_t > 1.5:
             bot_stuck_t = 0
-            bot_log(f"STUCK at ({round(px, 2)}, {round(py, 2)}) going to ({round(ax, 2)}, {round(ay, 2)}); nudged")
+            bot_stucks += 1
+            bot_log(f"STUCK at ({round(px, 2)}, {round(py, 2)}) going to ({round(ax, 2)}, {round(ay, 2)}); re-gridding + nudge. c {c} fd {bot_fd[c]} tc {tc} ftarget {bot_fd_target} grid_tc {bot_grid[tc]} fd_here {bot_fd[npc_cell(px, py)]}")
+            for gy in range(28, 37):
+                row = ""
+                for gx in range(14, 36):
+                    row = row + " " + str(bot_fd[gy * MAP_W + gx]) + ("" if bot_grid[gy * MAP_W + gx] == 1 else "#")
+                print(f"fd {gy}: {row}")
+            bot_make_grid()
             px = px + mdx * 0.5
             py = py + mdy * 0.5
     else:
@@ -688,7 +779,7 @@ with sprite("Game", costumes=[("canvas", "../assets/canvas.svg", 800, 600)], vis
     @when_flag_clicked
     def main():
         global dt, fps, game_state, ui_new_game_requested, ui_retry_requested, variant
-        global bot_dbg_t, bot_key_cd, bot_pressed, bot_gid, bot_goal_t, bot_sx, bot_sy, bot_stand_ok, bot_stuck_t
+        global bot_hide_save, bot_grid, bot_fd, bot_q, bot_door_save, bot_stucks, bot_fd_target, bot_dbg_t, bot_key_cd, bot_pressed, bot_gid, bot_goal_t, bot_sx, bot_sy, bot_stand_ok, bot_stuck_t
         global bot_door_t, bot_idle_t, bot_idle_max, bot_doing, bot_punched, bot_hide, bot_hide_t
         global bot_cctv_done, bot_log_n, bot_obj, bot_act, bot_flags, bot_status_c, bot_notes
         ask_and_wait("variant? (danny / dawn / caught / arrested)")
@@ -719,6 +810,13 @@ with sprite("Game", costumes=[("canvas", "../assets/canvas.svg", 800, 600)], vis
         bot_flags = ""
         bot_status_c = 180
         bot_notes = 0
+        bot_stucks = 0
+        bot_fd_target = -1
+        bot_grid = [0] * NCELL
+        bot_fd = [-1] * NCELL
+        bot_q = [0] * NCELL
+        bot_door_save = [0] * N_DOORS
+        bot_hide_save = [0] * 400
         ui_init()
         core_new_game()
         game_state = "menu"
@@ -735,6 +833,17 @@ with sprite("Game", costumes=[("canvas", "../assets/canvas.svg", 800, 600)], vis
             frames += 1
             if frames == 15:
                 ui_new_game_requested = 1        # "New Game" on the title menu
+            if frames == 17:
+                bot_make_grid()
+                for gy in range(12, 22):
+                    row = ""
+                    for gx in range(28, 47):
+                        row = row + str(bot_grid[gy * MAP_W + gx])
+                    print(f"grid {gy}: {row}")
+                for i in range(len(obj_k)):
+                    if obj_k[i] >= 0 and MODEL_SOLID[obj_k[i]] > 0 and obj_hide[i] == 0:
+                        if obj_y[i] > 18.6 and obj_y[i] < 25.2:
+                            print(f"solid {i} kind {obj_k[i]} r {MODEL_SOLID[obj_k[i]]} ({round(obj_x[i], 2)}, {round(obj_y[i], 2)}) cell ({math.floor(obj_x[i] / CELL)}, {math.floor(obj_y[i] / CELL)})")
                 print("title menu: New Game")
             core_flow()
             ui_update()
@@ -756,7 +865,7 @@ with sprite("Game", costumes=[("canvas", "../assets/canvas.svg", 800, 600)], vis
                 print(f"ENDING {ending_id}: {END_TITLE[ending_id - 1]}  (variant {variant}, frame {frames}, "
                       f"clock {story_clock_text()}, hurt {customers_hurt}, killed {customers_killed}, "
                       f"checkouts {task_checkouts}, walkouts {npc_walkouts}, gil {npc_gil_result}, "
-                      f"longest act-1 idle {round(bot_idle_max)} s)")
+                      f"longest act-1 idle {round(bot_idle_max)} s, bot stuck {bot_stucks}x)")
             if end_frame > 0 and frames > end_frame + 60:
                 if ending_id == 3 and retried == 0:
                     retried = 1

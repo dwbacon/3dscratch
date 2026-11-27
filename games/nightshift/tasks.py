@@ -194,7 +194,9 @@ def tasks_init():
     task_o_cups = task_spawn(K_CUP, SPOT_CUPS_X, SPOT_CUPS_Y, SPOT_COFFEE_Z, 0)
     obj_pose[task_o_cups] = 1
     task_o_mop = task_spawn(K_MOP, SPOT_MOP_X, SPOT_MOP_Y, 0, 90)
-    task_o_bucket = task_spawn(K_BUCKET, SPOT_MOP_X + 0.45, SPOT_MOP_Y + 0.1, 0, 90)
+    # east of the mop, against the north wall: west of the mop it would close the gap
+    # between the stock shelving and the sink corner (the only way through the back room)
+    task_o_bucket = task_spawn(K_BUCKET, SPOT_MOP_X + 0.85, SPOT_MOP_Y - 0.1, 0, 90)
     obj_c1[task_o_bucket] = 4
     for b in range(3):
         o = task_spawn(K_BOX, SPOT_PALLET_X - 0.25 + b * 0.25, SPOT_PALLET_Y - 0.2 + (b % 2) * 0.35,

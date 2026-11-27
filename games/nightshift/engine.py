@@ -108,6 +108,7 @@ def engine_init():
     dec_rgb = []
     dec_a = []
     dec_k = []
+    dec_c = []
     door_open = []
     for d in range(N_DOORS):
         door_open.append(DOOR_OPEN_DEFAULT[d])
@@ -644,16 +645,16 @@ def cast_column(col):
         tile = -1
         u = 0
         if g >= 0 and dn <= TEX_D:
-            us = FACE_US[fi]
-            if us == 0:
+            rr = FACE_R[fi]
+            if rr < 0:
                 tile = TV4[tv + g * 4 + (math.floor(along) * 7 + (mx if xside == 1 else my) * 13) % 4]
                 u = math.floor((along - math.floor(along)) * TEX)
-            elif us > 0:
-                e = (along - FACE_U0[fi]) * us
+            elif RUN_US[rr] > 0:
+                e = (along - RUN_U0[rr]) * RUN_US[rr]
                 tile = TV4[tv + g * 4]
                 u = math.floor((e - math.floor(e)) * TEX)
             else:
-                e = (FACE_U0[fi] - along) * -us
+                e = (RUN_U0[rr] - along) * -RUN_US[rr]
                 tile = TV4[tv + g * 4] + max(0, min(4, math.floor(e)))
                 u = TEX - 1 - math.floor((e - math.floor(e)) * TEX)
             if side == 0 or side == 3:
@@ -731,7 +732,7 @@ def cast_column(col):
                     gl_frame = 1
                 elif dn < GL_TEX_D:
                     # signs / handprints on the glass: drawn after the objects (glass_pass)
-                    gt = GLASS_FT[fi]
+                    gt = GLASS_CT[cell]
                     if gt >= 0:
                         if tv > 0:
                             gt = GL_A3[gt]
@@ -861,8 +862,9 @@ def draw_decals():
 
 
 def draw_decal_tex(i, xa, xb, L, cell):
-    """Textured decal (DEC_TEX, 8x8): rows by depth, runs of equal texels as horizontal
-    strokes clipped to xa..xb, alpha-blended by hand over the floor color (opaque pen)."""
+    """Textured decal (DEC_TEX, 8x8 texels over 2r x 2r m, facing the camera): drawn per
+    screen column like the walls (vertical runs of equal texels), clipped to xa..xb and the
+    column's open window, alpha-blended by hand over the floor color (opaque pen)."""
     r = dec_r[i]
     lat = sp_x * sp_d / PROJ
     fc = FLOOR_C[L * N_FM + FMC[cell]]
@@ -875,53 +877,42 @@ def draw_decal_tex(i, xa, xb, L, cell):
     lbb = LUM_B[L] * a
     kb = dec_k[i] * DEC_N * DEC_N
     rs = 2 * r / DEC_N
-    for j in range(DEC_N):
-        d0 = sp_d + r - j * rs
-        d1 = d0 - rs
-        if d1 > 0.3:
-            y0 = horizon - cam_z * PROJ / d0
-            y1 = horizon - cam_z * PROJ / d1
-            h = y0 - y1
-            if h < 0.6:
-                h = 0.6
-            ym = (y0 + y1) / 2
-            if ym > -181 and ym < 181:
-                dm = d1 + rs * 0.5
-                hw = r * PROJ / dm
-                x = PROJ * lat / dm - hw
-                tw = 2 * hw / DEC_N
-                pen_set_size(h)
-                run = -1
-                xs = x
-                for k in range(DEC_N + 1):
-                    c = -1
-                    if k < DEC_N:
-                        p = DEC_TEX[kb + j * DEC_N + k]
-                        if p >= 0:
-                            c = rgb_int(fr + (min(255, (p // 65536) % 256 * lr) - fr * a),
-                                        fg + (min(255, (p // 256) % 256 * lg) - fg * a),
-                                        fb + (min(255, p % 256 * lbb) - fb * a))
-                    if c != run:
-                        if run != -1:
-                            x0 = max(xs, xa)
-                            x1 = min(x, xb)
-                            if x1 > x0:
-                                pen_set_color(run)
-                                if x1 - x0 > h:
-                                    go_to_xy(x0 + h / 2, ym)
-                                    pen_down()
-                                    go_to_xy(x1 - h / 2, ym)
-                                else:
-                                    go_to_xy((x0 + x1) / 2, ym)
-                                    pen_down()
-                                pen_up()
-                        run = c
-                        xs = x
-                    x += tw
-
-
-def rgb_int(r, g, b):
-    return math.floor(r) * 65536 + math.floor(g) * 256 + math.floor(b)
+    # blended colors of the decal's texels for this frame
+    dec_c.clear()
+    for k in range(DEC_N * DEC_N):
+        p = DEC_TEX[kb + k]
+        if p >= 0:
+            dec_c.append(math.floor(fr + min(255, (p // 65536) % 256 * lr) - fr * a) * 65536 +
+                         math.floor(fg + min(255, (p // 256) % 256 * lg) - fg * a) * 256 +
+                         math.floor(fb + min(255, p % 256 * lbb) - fb * a))
+        else:
+            dec_c.append(-1)
+    c0 = max(0, math.floor((xa + 240) / eng_col_w))
+    c1 = min(eng_cols - 1, math.floor((xb + 240) / eng_col_w))
+    pen_set_size(eng_pen)
+    for col in range(c0, c1 + 1):
+        sx = -240 + (col + 0.5) * eng_col_w
+        occ_clip(col, sp_d)
+        cb = eng_cb
+        ct = eng_ct
+        run = -1
+        ya = 0
+        # near row first (bottom of the screen), up to the far row
+        for j in range(DEC_N - 1, -1, -1):
+            d1 = sp_d + r - (j + 1) * rs
+            y1 = horizon - cam_z * PROJ / max(0.3, d1)
+            dm = d1 + rs * 0.5
+            k = math.floor((sx * dm / PROJ - lat + r) / rs)
+            c = -1
+            if k >= 0 and k < DEC_N:
+                c = dec_c[j * DEC_N + k]
+            if c != run:
+                if run != -1:
+                    cstroke(sx, ya, y1, run, cb, ct)
+                run = c
+                ya = y1
+        if run != -1:
+            cstroke(sx, ya, horizon - cam_z * PROJ / (sp_d + r), run, cb, ct)
 
 
 def glass_strip(sx, slot, u, tb, s, cb, ct):
@@ -976,7 +967,7 @@ def sort_objects():
             ry = obj_y[i] - cam_y
             dd = rx * dir_x + ry * dir_y
             r = MODEL_RADIUS[k]
-            if dd > -r and dd < MODEL_DRAW_DIST[k] and abs(rx * plane_x + ry * plane_y) / FOV_PLANE < (dd + r) * FOV_PLANE + r:
+            if rx * rx + ry * ry > 0.09 and dd > -r and dd < MODEL_DRAW_DIST[k] and abs(rx * plane_x + ry * plane_y) / FOV_PLANE < (dd + r) * FOV_PLANE + r:
                 j = len(order)
                 while j > 0 and depth[j - 1] < dd:
                     j -= 1
