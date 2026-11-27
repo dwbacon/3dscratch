@@ -382,6 +382,8 @@ class SB3Compiler:
         return self.current_target.get_list_id(name)
 
     def list_field(self, name: str) -> List[Any]:
+        if name in self.const_lists and name not in self.global_lists:
+            self.global_lists[name] = self.stage.add_list(name, self.const_lists[name])
         if not self.is_list_name(name):
             self.resolve_list_id(name, [])
         return [name, self.get_list_id(name)]
@@ -1484,12 +1486,11 @@ class SB3Compiler:
                 self.resolve_list_id(list_name, items)
                 self.data_list_names.add(list_name)
                 return prev_block_id
+            if len(items) > 3 and len(set(map(str, items))) == 1:
+                # [v] * n: a two-block fill loop beats storing n copies
+                return self._fill_list(field, items[0], len(items), prev_block_id)
             if len(items) > DATA_LIST_COPY_THRESHOLD:
                 return self._restore_from_data_list(list_name, field, items, prev_block_id)
-            if not items:
-                pass
-            elif len(set(map(str, items))) == 1 and len(items) > 3:
-                return self._fill_list(field, items[0], len(items), prev_block_id)
             elts = [ast.Constant(value=v) for v in const]
         elif isinstance(value, ast.List):
             elts = value.elts
@@ -2441,8 +2442,8 @@ class SB3Compiler:
 
         # Stage data: constant lists and globals live on the stage.
         self.current_target = self.stage
-        for name, items in self.const_lists.items():
-            self.resolve_list_id(name, items)
+        # Constant lists are added to the stage lazily (list_field) when code reads
+        # them, so compile-time-only intermediates never ship in the project.
         for plan in plans:
             self.plan_target(plan, string_refs)
         self.current_target = self.stage

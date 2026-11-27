@@ -94,7 +94,9 @@ hit point). Back (−x): `(y_hit - (cy - hw))`; +y side: `(x_hit - (cx - hl)) / 
 (front = hit normal mostly +x). `TEX_BASE_IDX[tile]` = palette index of the
 tile's base color.
 
-Cheap texturing: only within `TEX_DIST` (6 m); beyond, draw the base color.
+Cheap texturing: texture a face when it is more than ~12 px tall on screen
+(and closer than `2.5 * TEX_DIST`); otherwise draw the base color. A distance-only
+cutoff (6 m) leaves big faces (car glass, pump, end caps) untextured too early.
 Per column: walk the 16 rows top→bottom, merge equal runs into one stroke;
 when the face is < ~24 px tall, step 2 rows at a time.
 
@@ -112,8 +114,23 @@ column, then per part:
 4. Side face stroke `z0..z1` at `tn`; top face if `z1 < cam_z` (to `tf`);
    **bottom face** if `z0 > cam_z` (signs, cap brims, ceiling lights):
    color = top color, darker light row.
-5. Sort hits near→far per column (or far→near paint); depth-test against
-   the world z-buffer.
+5. Sort hits far→near per column (painter), **except a part standing on
+   top of another (`e.z0 >= b.z1`) when the eye is above `b.z1`: draw it after
+   `b`**, otherwise b's top face (which spans its whole footprint) paints over
+   it — the car cabin vanishes into the body, lids into bins, the register
+   screen into its base. The insertion loop in dev/model_view.py:
+   ```
+   while j > 0:
+       e = hit_b[j - 1]
+       if MP_Z0[e] >= MP_Z1[b] - 0.002 and eye > MP_Z1[b]: j -= 1     # e on b: e later
+       elif MP_Z0[b] >= MP_Z1[e] - 0.002 and eye > MP_Z1[e]: break    # b on e: b later
+       elif hits[j - 1] < tn: j -= 1
+       else: break
+   ```
+   (`eye = cam_z - obj_z`.) Depth-test against the world z-buffer.
+6. Strokes: keep the round pen cap inside the span (`y0 + cap .. y1 - cap`,
+   a dot for spans shorter than the pen) so 1–2 px texel rows and stacked
+   parts don't bleed 2–3 px into each other (`mv_stroke`).
 
 Fallbacks if something isn't implemented: prism → draw as box (looks
 chunky, fine); `MP_ROT` → ignore (axis-aligned); texture → base color
@@ -162,11 +179,90 @@ for e in range(N_ENVP):
 Ceiling fixtures (`K_CEIL_LIGHT`) are placed too; if the renderer draws its
 own lights, drop the kind from the loop (`if ENVP_K[e] != K_CEIL_LIGHT`).
 
-## 6. Part counts
+## 6. Renderer status (engine.py, checked by the 3D agent)
 
-See the table at the end of `models.py` output: `bin/scratchpy run
-games/nightshift/dev/test_models.py` prints it; summary kept in §7 below.
+| feature | engine.py |
+|---|---|
+| flat lists from models.py, decor spawn, viewmodels (`draw_vm`) | yes |
+| boxes, swing, pose, glow, top + bottom faces | yes |
+| prisms (`MP_SHAPE`), part yaw (`MP_ROT`) | yes |
+| textures (`MTEX`, front / all sides) | yes (distance cutoff `TEX_DIST`; see §2 note) |
+| LOD (`MODEL_COUNT_FAR`) | yes |
+| stacked-part draw order (§3 step 5) | **not yet** — car cabin / lids get overdrawn |
+| cap-inside strokes (§3 step 6) | n/a (engine has its own clipped strokes) |
 
-## 7. Model list (kind: name — parts / far parts)
+## 7. Model list and part counts
 
-(filled in by the 3D agent as models land)
+Budgets: people/viewmodels ≤ 14 parts, props/decor ≤ 10. "far" = parts drawn
+beyond `LOD_DIST` (people drop shoes, hands, neck). Regenerate with
+`python3 games/nightshift/dev/model_stats.py`.
+
+Per-frame cost estimate: a person at 3 m covers ~15 columns × 14 parts ≈ 210
+part tests; at > 4 m ~10 columns × 9 parts. 25 visible objects (5 people, 20
+props/decor of 2–9 parts, most far and narrow) ≈ 1500–2500 part tests per
+frame. Small decor has `MODEL_DRAW_DIST` 10 m, ceiling lights 25 m.
+
+| kind | name | parts | far | size x*y*z (m) | features |
+|---|---|---|---|---|---|
+| 0 | K_CUSTOMER | 14 | 9 | 0.30*0.58*1.77 | prism tex swing |
+| 1 | K_RAY | 14 | 10 | 0.43*0.73*1.84 | prism tex swing |
+| 2 | K_BODY | 11 | 7 | 1.73*0.95*0.22 | prism yaw |
+| 3 | K_COP | 14 | 10 | 0.32*0.63*1.86 | prism tex swing |
+| 4 | K_MOP | 5 | 4 | 0.20*0.30*1.44 | prism yaw |
+| 5 | K_BUCKET | 7 | 6 | 0.50*0.38*0.97 | prism |
+| 6 | K_COFFEE_MACHINE | 9 | 7 | 0.40*0.44*0.66 | prism tex |
+| 7 | K_CUP | 4 | 3 | 0.09*0.09*0.40 | prism tex pose |
+| 8 | K_REGISTER | 9 | 8 | 0.61*0.43*0.45 | yaw tex glow pose |
+| 9 | K_BOX | 3 | 2 | 0.50*0.36*0.30 | tex |
+| 10 | K_TRASHCAN | 4 | 3 | 0.47*0.47*0.88 | tex pose |
+| 11 | K_PUMP | 9 | 7 | 0.64*0.90*1.95 | prism yaw tex glow |
+| 12 | K_MONITOR | 7 | 6 | 0.50*0.58*0.44 | tex glow |
+| 13 | K_PHONE | 5 | 3 | 0.23*0.25*0.10 | prism tex |
+| 14 | K_CAR | 9 | 8 | 4.54*1.92*1.40 | yaw tex |
+| 15 | K_BAG | 4 | 3 | 0.44*0.42*0.57 | prism yaw tex |
+| 16 | K_DUMPSTER | 9 | 7 | 1.33*2.12*1.85 | prism tex pose |
+| 17 | K_PHOTO | 3 | 2 | 0.10*0.18*0.23 | tex |
+| 18 | K_PUNCH_CLOCK | 5 | 2 | 0.16*0.53*0.46 | tex |
+| 19 | K_BREAKER | 5 | 4 | 0.57*0.48*1.30 | tex pose |
+| 20 | K_SIGN | 5 | 3 | 0.04*0.80*0.60 | tex glow pose |
+| 21 | K_CUST_TALL | 14 | 9 | 0.31*0.58*1.90 | prism tex swing |
+| 22 | K_CUST_HOODIE | 14 | 9 | 0.32*0.58*1.73 | prism tex swing |
+| 23 | K_CUST_CAP | 14 | 10 | 0.31*0.58*1.68 | prism tex swing |
+| 24 | K_CUST_HEAVY | 14 | 9 | 0.35*0.68*1.80 | prism tex swing |
+| 25 | K_CEIL_LIGHT | 2 | 2 | 1.24*0.64*0.09 | glow |
+| 26 | K_ENDCAP_CANS | 9 | 8 | 0.72*1.20*1.85 | tex |
+| 27 | K_ENDCAP_OIL | 8 | 8 | 0.46*1.20*1.85 | tex |
+| 28 | K_LOTTERY | 2 | 2 | 0.22*0.48*0.44 | tex |
+| 29 | K_GUM_RACK | 2 | 1 | 0.20*0.44*0.30 | tex |
+| 30 | K_TIP_JAR | 2 | 1 | 0.12*0.12*0.18 | prism tex |
+| 31 | K_CHIP_RACK | 5 | 4 | 0.40*0.66*1.68 | tex |
+| 32 | K_NEWS_RACK | 2 | 2 | 0.38*0.60*0.85 | tex |
+| 33 | K_ATM | 3 | 2 | 0.68*0.66*1.75 | tex glow |
+| 34 | K_WET_SIGN | 3 | 3 | 0.14*0.30*0.66 | yaw tex |
+| 35 | K_ICE_CHEST | 3 | 2 | 0.84*1.54*1.18 | tex |
+| 36 | K_AIR_PUMP | 3 | 2 | 0.32*0.36*1.15 | prism tex |
+| 37 | K_PILLAR | 3 | 3 | 0.52*0.52*4.80 | tex glow |
+| 38 | K_BENCH | 4 | 4 | 0.40*1.50*0.85 |  |
+| 39 | K_MOP_SINK | 5 | 3 | 0.56*0.64*0.96 |  |
+| 40 | K_LADDER | 6 | 5 | 0.14*0.49*1.88 |  |
+| 41 | K_CRATES | 4 | 4 | 0.84*0.74*0.56 | yaw tex |
+| 42 | K_OFFICE_CHAIR | 6 | 4 | 0.56*0.56*1.05 | prism yaw |
+| 43 | K_FILE_CAB | 2 | 1 | 0.64*0.46*1.40 | yaw tex |
+| 44 | K_NOTE_BOARD | 1 | 1 | 0.02*0.26*0.34 | tex |
+| 45 | K_SINK | 4 | 3 | 0.44*0.54*1.00 | prism |
+| 46 | K_TOILET | 4 | 3 | 0.65*0.44*0.80 | prism |
+| 47 | K_EXIT_SIGN | 1 | 1 | 0.06*0.34*0.16 | tex glow |
+| 48 | K_TRASH_OUT | 2 | 2 | 0.56*0.56*0.96 | prism |
+| 60 | K_VM_REACH | 9 | 9 | 0.49*0.16*0.15 | prism yaw |
+| 61 | K_VM_MOP | 13 | 13 | 0.39*0.57*0.41 | prism yaw |
+| 62 | K_VM_CUP | 8 | 8 | 0.29*0.17*0.22 | prism yaw tex |
+| 63 | K_VM_BOX | 8 | 6 | 0.49*0.57*0.29 | prism yaw tex |
+| 64 | K_VM_BAG | 7 | 7 | 0.55*0.33*0.52 | prism yaw tex |
+| 65 | K_VM_FLASHLIGHT | 7 | 6 | 0.46*0.14*0.15 | prism yaw glow |
+| 66 | K_VM_PHOTO | 8 | 6 | 0.26*0.40*0.29 | prism yaw tex |
+| 67 | K_VM_BUCKET | 7 | 6 | 0.70*0.32*0.38 | prism |
+| 68 | K_VM_FIST | 6 | 5 | 0.43*0.14*0.16 | prism yaw |
+
+Showroom: `bin/scratchpy run games/nightshift/dev/test_models.py --frames 24 --png out.png --png-every 1`
+(one page per frame: people front/3/4/back, close-ups, props, pose variants,
+pump/car/dumpster, decor, then the 9 viewmodels).

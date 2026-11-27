@@ -80,9 +80,9 @@ def engine_init():
     eng_cap = eng_pen * 0.46
     eng_cap2 = eng_cap * 2
     vm_kind = -1
-    vm_fwd = 0.4
+    vm_fwd = 0
     vm_left = 0
-    vm_up = -0.3
+    vm_up = 0
     vm_yaw = 0
     vm_pitch = 0
     obj_k = []
@@ -984,7 +984,7 @@ def draw_viewmodel():
     obj_yaw[i] = cam_yaw + vm_yaw
     obj_pose[i] = 0
     obj_anim[i] = 0
-    draw_object(i, vm_fwd, -tand(vm_pitch) * PROJ, 0)
+    draw_object(i, vm_fwd, tand(vm_pitch) * PROJ, 0)
     obj_k[i] = -1
 
 

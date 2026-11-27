@@ -139,7 +139,7 @@ FONT = {
     "G": ["011", "100", "101", "101", "011"], "H": ["101", "101", "111", "101", "101"],
     "I": ["1", "1", "1", "1", "1"], "J": ["001", "001", "001", "101", "010"],
     "K": ["101", "101", "110", "101", "101"], "L": ["100", "100", "100", "100", "111"],
-    "M": ["10001", "11011", "10101", "10001", "10001"], "N": ["101", "111", "111", "111", "101"],
+    "M": ["10001", "11011", "10101", "10001", "10001"], "N": ["1001", "1101", "1011", "1001", "1001"], "n": ["110", "101", "101", "101", "101"],
     "O": ["010", "101", "101", "101", "010"], "P": ["110", "101", "110", "100", "100"],
     "Q": ["010", "101", "101", "110", "011"], "R": ["110", "101", "110", "101", "101"],
     "S": ["011", "100", "010", "001", "110"], "T": ["111", "010", "010", "010", "010"],
@@ -569,7 +569,7 @@ def t_no_loiter(rng):
     cv.rect(0, 4, 32, 6, (190, 36, 32))
     cv.rect(0, 20, 32, 22, (190, 36, 32))
     text_c(cv, "NO", 16, 7, (180, 30, 28))
-    text(cv, "LOITERING", 0, 13, (30, 30, 30))
+    text(cv, "LOITERInG", 0, 13, (30, 30, 30))
     cv.set(2, 5, (240, 240, 240))
     cv.set(29, 5, (240, 240, 240))
     cv.mul(0, 22, 32, 23, 0.7)
@@ -1391,8 +1391,8 @@ def lockers(rng):
         plate(cv, x0 + 3, 20, x0 + 7, 23, (200, 200, 190))
         for _ in range(3):
             cv.set(rng.randrange(x0 + 2, x1 - 1), rng.randrange(24, 60), (70, 82, 94))
-    cv.rect(14, 24, 19, 26, (230, 230, 220))              # name tape
-    text(cv, "SAM", 13, 18, (30, 30, 30))
+    cv.rect(11, 19, 21, 26, (230, 230, 220))              # name tape
+    text_c(cv, "SAM", 16, 20, (30, 30, 30))
     cv.rect(0, 6, 32, 7, (130, 146, 160))
     cv.rect(0, 62, 32, 64, (40, 44, 48))
     return cv
@@ -1506,12 +1506,13 @@ def exit_door2(rng, face):
         cv.rect(20, 63, 27, 65, (190, 190, 186))
         cv.set(25, 68, (30, 30, 30))
         cv.rect(1, 84, 31, 96, (80, 86, 82))
-    else:
-        cv.rect(6, 44, 26, 61, (234, 232, 224))
-        cv.frame(6, 44, 26, 61, (250, 250, 246), (150, 150, 146))
-        text_c(cv, "ALARM", 16, 45, (200, 30, 28))
-        text_c(cv, "WILL", 16, 50, (200, 30, 28))
-        text_c(cv, "SOUND", 16, 55, (200, 30, 28))
+    elif face == "in":
+        cv.rect(5, 40, 27, 61, (234, 232, 224))
+        cv.frame(5, 40, 27, 61, (250, 250, 246), (150, 150, 146))
+        text_c(cv, "ALARM", 16, 42, (200, 30, 28))
+        text_c(cv, "WILL", 16, 48, (200, 30, 28))
+        text_c(cv, "SOUND", 16, 54, (200, 30, 28))
+    if face != "out":
         cv.rect(3, 64, 29, 68, (176, 180, 182))
         cv.hline(3, 29, 64, (220, 224, 226))
         cv.hline(3, 29, 67, (60, 62, 64))
@@ -1523,12 +1524,12 @@ def exit_door2(rng, face):
         x = 5
         for i, ch in enumerate("DANNY"):
             g = FONT[ch]
-            oy = 34 + (i % 2) + i // 3
+            oy = 40 + (i % 2) + i // 3
             for gy, row in enumerate(g):
                 for gx, bit in enumerate(row):
                     if bit == "1":
-                        for d in range(2):
-                            px, py = x + gx * 1, oy + gy * 2 + d
+                        for d in range(3):
+                            px, py = x + gx * 1, oy + gy * 3 + d
                             cv.set(px, py, (196, 204, 200))
                             cv.set(px + 1, py, (60, 66, 62))
             x += len(g[0]) + 1
@@ -1941,12 +1942,16 @@ def logo_strip(rng):
     cv.rect(4, 3, 156, 20, (150, 26, 24))
     for y in range(3, 20):
         cv.mul(4, y, 156, y + 1, 1.15 - abs(y - 11) * 0.025)
+    tw = text_w("LAST STOP", 3)
+    bw = text_w("24/7", 2) + 6
+    x0 = (160 - (tw + 8 + bw)) // 2
     for dx, dy in ((1, 1), (-1, 0), (1, 0), (0, 1), (0, -1)):  # soft glow
-        text(cv, "LAST STOP", 10 + dx, 4 + dy, (255, 140, 120), 3, 0.35)
-    text(cv, "LAST STOP", 10, 4, (255, 248, 236), 3)
-    cv.rect(120, 5, 152, 18, (236, 210, 90))
-    cv.frame(120, 5, 152, 18, (255, 236, 140), (160, 130, 40))
-    text_c(cv, "24/7", 136, 7, (40, 26, 16), 2)
+        text(cv, "LAST STOP", x0 + dx, 4 + dy, (255, 140, 120), 3, 0.35)
+    text(cv, "LAST STOP", x0, 4, (255, 248, 236), 3)
+    bx = x0 + tw + 8
+    cv.rect(bx, 5, bx + bw, 18, (236, 210, 90))
+    cv.frame(bx, 5, bx + bw, 18, (255, 236, 140), (160, 130, 40))
+    text(cv, "24/7", bx + 3, 7, (40, 26, 16), 2)
     aluminum_h(cv, 22, 27, 0, 160)
     night_glass(cv, 0, 27, 160, 32, rng, 2)
     return cv
@@ -2206,10 +2211,8 @@ def t_glass(rng, decal=None, hands=False):
     night_glass(cv, 0, 0, 32, 32, rng, 9)
     aluminum_v(cv, 0, 2, 0, 32)
     if decal == "decal":
-        plate(cv, 5, 5, 19, 12, (220, 40, 40))
-        text_c(cv, "LOTTO", 12, 6, (250, 250, 250))
-        cv.rect(21, 4, 29, 12, (40, 90, 200))
-        text_c(cv, "ATM", 25, 6, (250, 250, 250))
+        plate(cv, 5, 4, 27, 12, (220, 40, 40))
+        text_c(cv, "LOTTO", 16, 6, (250, 250, 250))
         text_c(cv, "ICE COLD", 16, 18, (230, 230, 220), 1, 0.85)
         text_c(cv, "BEER", 16, 24, (240, 200, 60), 1, 0.85)
     if hands:
@@ -2495,50 +2498,55 @@ def floor_tile(name, rng):
 DECAL_NAMES = ["D_SODA", "D_WATER", "D_MOP", "D_FOOTPRINTS", "D_BLOOD", "D_GLASS", "D_MUD", "D_OIL"]
 
 
-def blob(cv, cx, cy, r, c, a, rng, lobes=5, wobble=0.25):
+def blob(cv, cx, cy, r, c, a, rng, lobes=3, wobble=0.12):
     ph = [rng.uniform(0, 6) for _ in range(3)]
     for y in range(32):
         for x in range(32):
             ang = math.atan2(y - cy, x - cx)
-            rr = r * (1 + wobble * math.sin(ang * lobes + ph[0]) + wobble * 0.5 * math.sin(ang * (lobes + 2) + ph[1]))
+            rr = r * (1 + wobble * math.sin(ang * lobes + ph[0]) + wobble * 0.6 * math.sin(ang * (lobes + 2) + ph[1])
+                      + wobble * 0.4 * math.sin(ang * 7 + ph[2]))
             d = math.hypot(x - cx, y - cy)
             if d < rr:
-                cv.set(x, y, c, a)
+                cv.set(x, y, c, a * min(1.0, (rr - d) / 1.5 + 0.5))
 
 
 def decal(name, rng):
     cv = Canvas(32, 32)
     if name == "D_SODA":
-        blob(cv, 16, 16, 11, (70, 34, 20), 0.75, rng)
-        blob(cv, 16, 16, 7, (110, 50, 26), 0.6, rng)
-        for _ in range(6):
-            blob(cv, rng.randrange(4, 28), rng.randrange(4, 28), 1.5, (80, 40, 22), 0.7, rng)
-        for x, y in ((12, 11), (13, 11), (19, 18)):
-            cv.set(x, y, (230, 200, 180), 0.7)
+        blob(cv, 15, 16, 10, (70, 34, 20), 0.75, rng)
+        blob(cv, 22, 20, 5, (70, 34, 20), 0.75, rng)
+        blob(cv, 14, 15, 6, (110, 52, 28), 0.5, rng)
+        for _ in range(7):
+            blob(cv, rng.randrange(3, 29), rng.randrange(3, 29), 1.2, (80, 40, 22), 0.75, rng)
+        for x, y in ((11, 11), (12, 11), (20, 18)):
+            cv.set(x, y, (230, 200, 180), 0.8)
     elif name == "D_WATER":
-        blob(cv, 16, 16, 12, (150, 170, 190), 0.35, rng, 4, 0.3)
-        blob(cv, 14, 15, 6, (190, 205, 220), 0.25, rng)
-        for x in range(10, 16):
-            cv.set(x, 11, (240, 246, 255), 0.6)
+        blob(cv, 15, 16, 12, (120, 140, 166), 0.45, rng)
+        blob(cv, 23, 22, 5, (120, 140, 166), 0.45, rng)
+        blob(cv, 13, 14, 6, (170, 190, 210), 0.3, rng)
+        for x in range(9, 16):
+            cv.set(x, 10, (240, 246, 255), 0.75)
+        for x in range(18, 21):
+            cv.set(x, 21, (240, 246, 255), 0.6)
     elif name == "D_MOP":
-        for k in range(5):
-            for t in range(60):
-                a = t / 60 * math.pi
-                x = 16 + math.cos(a) * (12 - k * 1.5)
-                y = 22 - math.sin(a) * (10 - k)
-                cv.set(x, y, (150, 170, 190), 0.25)
-                cv.set(x, y + 1, (150, 170, 190), 0.15)
+        for k in range(6):
+            for t in range(90):
+                a = t / 90 * math.pi
+                x = 16 + math.cos(a) * (13 - k * 1.4)
+                y = 24 - math.sin(a) * (11 - k)
+                cv.set(x, y, (130, 150, 175), 0.4)
+                cv.set(x, y + 1, (130, 150, 175), 0.2)
     elif name == "D_FOOTPRINTS":
-        for i, (x, y) in enumerate(((9, 28), (20, 21), (10, 13), (21, 5))):
-            for yy in range(-4, 2):
+        for x, y in ((10, 28), (20, 20), (10, 12), (20, 4)):
+            for yy in range(-6, 1):                              # sole
+                for xx in range(-2, 3):
+                    if (xx * xx) / 6.5 + ((yy + 3) ** 2) / 12 < 1:
+                        cv.set(x + xx, y + yy, (66, 50, 36), 0.65)
+            for yy in range(2, 5):                               # heel
                 for xx in range(-2, 2):
-                    if (xx * xx) / 4 + (yy + 1) ** 2 / 10 < 1.1:
-                        cv.set(x + xx, y + yy, (66, 50, 36), 0.6)
-            for yy in range(3, 6):
-                for xx in range(-1, 2):
-                    cv.set(x + xx, y + yy, (66, 50, 36), 0.55)
-            for xx in range(-2, 2):
-                cv.set(x + xx, y - 2, (40, 30, 22), 0.4)       # tread
+                    cv.set(x + xx, y + yy, (66, 50, 36), 0.6)
+            for yy in (-5, -3, -1, 3):                           # tread lines
+                cv.hline(x - 1, x + 2, y + yy, (40, 30, 22), 0.4)
     elif name == "D_BLOOD":
         blob(cv, 15, 17, 4, (96, 12, 14), 0.8, rng)
         for _ in range(9):
@@ -2556,7 +2564,7 @@ def decal(name, rng):
                     cv.set(x0 + (x1 - x0) * s / 8, y0 + (y1 - y0) * s / 8, (200, 220, 230), 0.5)
             cv.set(x, y, (255, 255, 255), 0.9)
     elif name == "D_MUD":
-        blob(cv, 16, 18, 10, (70, 56, 40), 0.6, rng, 6, 0.35)
+        blob(cv, 16, 18, 10, (70, 56, 40), 0.6, rng, 4, 0.2)
         speckle(cv, rng, 30, (50, 40, 30), 0.6, 6, 28)
     elif name == "D_OIL":
         blob(cv, 16, 16, 10, (14, 14, 16), 0.7, rng, 3, 0.2)

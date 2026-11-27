@@ -395,6 +395,10 @@ t.frame(0, 0, 15, 15, "gray"); t.rect(12, 6, 13, 9, "chrome")
 t = tile("EXIT", (150, 30, 28), "ink")      # lit EXIT sign
 t.rect(0, 3, 15, 12, (60, 16, 16)); t.text("EXIT", 0, 5, "neon", 1)
 
+t = tile("SALE", "red", "red")             # end-cap header: 2 FOR $3
+t.rect(0, 0, 15, 1, "dred"); t.rect(0, 14, 15, 15, "dred")
+t.text("SALE", 0, 2, "white", 1); t.text("2$3", 2, 9, "yellow", 1)
+
 # ---------------------------------------------------------------- write
 N = len(TILES)
 rows = (N + GRID_W - 1) // GRID_W
