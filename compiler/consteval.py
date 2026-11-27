@@ -29,6 +29,9 @@ _PURE_BUILTINS = {
 }
 
 _MATH_NAMES = {n for n in dir(math) if not n.startswith("_")}
+# Side-effect-free methods allowed on compile-time strings/lists (e.g. LEGEND.index(ch)).
+_SAFE_METHODS = {"index", "find", "count", "upper", "lower", "strip", "split", "replace", "startswith",
+                 "endswith", "isdigit", "isalpha", "join"}
 
 NotConstant = object()
 
@@ -98,7 +101,8 @@ class ConstEvaluator:
                         names.add(t.id)
         for sub in ast.walk(node):
             if isinstance(sub, ast.Attribute):
-                if not (isinstance(sub.value, ast.Name) and sub.value.id == "math" and sub.attr in _MATH_NAMES):
+                is_math = isinstance(sub.value, ast.Name) and sub.value.id == "math" and sub.attr in _MATH_NAMES
+                if not is_math and sub.attr not in _SAFE_METHODS:
                     return False
             elif isinstance(sub, ast.Name):
                 if sub.id in names or sub.id in self.constants or sub.id in self.functions or sub.id == "math":
@@ -109,6 +113,8 @@ class ConstEvaluator:
                 if isinstance(f, ast.Name) and f.id in self.functions:
                     continue
                 if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id == "math":
+                    continue
+                if isinstance(f, ast.Attribute) and f.attr in _SAFE_METHODS:
                     continue
                 return False
         return True

@@ -52,6 +52,7 @@ PAGE = """<!doctype html>
   <span class="stat" id="fps">-- fps</span>
   <span class="stat" id="ms">-- ms/frame</span>
   <span class="stat" id="blocks">__BLOCKS__ blocks</span>
+  <span class="stat">live: reloads when files change</span>
 </div>
 <div id="stage"></div>
 <div id="err"></div>
@@ -89,6 +90,14 @@ const stats = window.__scratchpy = {fps: 0, msPerFrame: 0, frames: 0, ready: fal
     s.start();
     s.greenFlag();
     stats.ready = true;
+    // live reload: rebuild + restart whenever a source file changes
+    let version = await (await fetch('version')).text();
+    setInterval(async () => {
+      try {
+        const v = await (await fetch('version')).text();
+        if (v !== version) { version = v; location.reload(); }
+      } catch (e) {}
+    }, 1500);
   } catch (e) {
     stats.error = String(e && e.message || e);
     document.getElementById('err').textContent = stats.error;
@@ -98,6 +107,20 @@ const stats = window.__scratchpy = {fps: 0, msPerFrame: 0, frames: 0, ready: fal
 </body>
 </html>
 """
+
+
+def _source_version(source: Path) -> float:
+    """Newest modification time of anything that affects the build."""
+    newest = 0.0
+    roots = [source.parent, Path(__file__).resolve().parent.parent / "compiler"]
+    for root in roots:
+        for p in root.rglob("*"):
+            if p.suffix.lower() in (".py", ".png", ".svg", ".wav", ".mp3") and "dev" not in p.parts:
+                try:
+                    newest = max(newest, p.stat().st_mtime)
+                except OSError:
+                    pass
+    return newest
 
 
 def serve(source: Path, port: int = 8765, open_browser: bool = True) -> None:
@@ -128,6 +151,8 @@ def serve(source: Path, port: int = 8765, open_browser: bool = True) -> None:
                     pass
                 page = PAGE.replace("__TITLE__", source.name).replace("__BLOCKS__", blocks)
                 self._send(200, page.encode(), "text/html; charset=utf-8")
+            elif path == "/version":
+                self._send(200, str(_source_version(source)).encode(), "text/plain")
             elif path == "/project.sb3":
                 SB3Compiler, CompileError = _fresh_compiler()
                 compiler = SB3Compiler(embed_source=True)
