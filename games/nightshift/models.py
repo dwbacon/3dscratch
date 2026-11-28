@@ -19,7 +19,9 @@ TEX_DIST = 6.0
 # 99-199 round 3 (models_round3.py; 190-197 are viewmodels)
 _MA_RAW = (NPC_MODELS + PROP_MODELS + ENV_MODELS + [[]] * (VM_FIRST_KIND - 21 - len(ENV_MODELS)) + VM_MODELS
            + [[]] * (ENV2_FIRST_KIND - VM_FIRST_KIND - len(VM_MODELS)) + ENV2_MODELS
-           + [[]] * (ROUND3_FIRST_KIND - ENV2_FIRST_KIND - len(ENV2_MODELS)) + ROUND3_MODELS)
+           + [[]] * (ROUND3_FIRST_KIND - ENV2_FIRST_KIND - len(ENV2_MODELS))
+           + ROUND3_MODELS[:RIG_FIRST_KIND - ROUND3_FIRST_KIND] + RIG_MODELS
+           + ROUND3_MODELS[RIG_FIRST_KIND - ROUND3_FIRST_KIND + len(RIG_MODELS):])
 N_KINDS = len(_MA_RAW)
 # 9-tuples -> 12-tuples; LOD parts (flag 1) last within each model
 _MA_N = [[p + (0, 0, 0) if len(p) == 9 else p for p in m] for m in _MA_RAW]
@@ -30,7 +32,7 @@ N_MPARTS = len(_MA_P)
 MODEL_COUNT = [len(m) for m in _MA_M]
 MODEL_FIRST = [sum(MODEL_COUNT[:k]) for k in range(N_KINDS)]
 MODEL_COUNT_FAR = [len([p for p in m if p[11] % 2 == 0]) for m in _MA_M]
-MODEL_RADIUS = [round(max([0.05] + [math.sqrt((abs(p[0]) + max(p[2], p[3]) + abs(p[8]) * 0.09 * (abs(p[8]) < 2)) ** 2
+_MA_RAD0 = [round(max([0.05] + [math.sqrt((abs(p[0]) + max(p[2], p[3]) + abs(p[8]) * 0.09 * (abs(p[8]) < 2)) ** 2
                                          + (abs(p[1]) + max(p[2], p[3])) ** 2) if p[10] != 0 else
                               math.sqrt((abs(p[0]) + p[2] + abs(p[8]) * 0.09 * (abs(p[8]) < 2)) ** 2
                                         + (abs(p[1]) + p[3]) ** 2) for p in m]), 3) for m in _MA_M]
@@ -63,7 +65,14 @@ MP_HL = [round(p[2], 4) for p in _MA_P]
 MP_HW = [round(p[3], 4) for p in _MA_P]
 MP_Z0 = [round(p[4], 4) for p in _MA_P]
 MP_Z1 = [round(p[5], 4) for p in _MA_P]
-MP_SWING = [round(p[8] * 0.09, 4) if abs(p[8]) < 2 else 0 for p in _MA_P]
+# people walk with obj_anim up to ~2.6 (npc.py: stride matched to speed, no foot sliding); their arms
+# (parts above ~36 % of the height) swing at 55 % of that so hands don't fly (REALISM)
+_MA_PERSON = [0, 1, 3, 21, 22, 23, 24, 137, 140, 141, 142, 143, 144, 145, 146]
+_MA_PK = [k for k in range(N_KINDS) for p in _MA_M[k]]
+_MA_ARMF = [0.55 if (_MA_PK[i] in _MA_PERSON and _MA_P[i][4] >= 0.36 * MODEL_TOP[_MA_PK[i]]) else 1
+            for i in range(N_MPARTS)]
+MODEL_RADIUS = [round(_MA_RAD0[k] + 0.17, 3) if k in _MA_PERSON else _MA_RAD0[k] for k in range(N_KINDS)]
+MP_SWING = [round(_MA_P[i][8] * 0.09 * _MA_ARMF[i], 4) if abs(_MA_P[i][8]) < 2 else 0 for i in range(N_MPARTS)]
 # pose: 1 only obj_pose == 1, 2 only obj_pose != 1, 10 + p only obj_pose == p (engine: pose2 = obj_pose + 10)
 MP_POSE = [1 if p[8] == 2 else 2 if p[8] == 3 else p[8] if p[8] >= 10 else 0 for p in _MA_P]
 MP_SHAPE = [p[9] for p in _MA_P]
@@ -96,6 +105,7 @@ MPAL_G = [(c >> 8) & 255 for c in MPAL_INT]
 MPAL_B = [c & 255 for c in MPAL_INT]
 MPAL_RGB = [[c >> 16, (c >> 8) & 255, c & 255] for c in MPAL_INT]     # compile-time only (nested)
 MP_SIDE = [MPAL_INT.index(b[0] * 65536 + b[1] * 256 + b[2]) if str(b)[0] in "([" else b for b in _MA_SB]
+RIG_PAL = [MPAL_INT.index(c[0] * 65536 + c[1] * 256 + c[2]) for c in RIG_PAL_RGB]
 MP_TOP = [MPAL_INT.index(b[0] * 65536 + b[1] * 256 + b[2]) if str(b)[0] in "([" else b for b in _MA_TB]
 
 # textures: MTEX[tile * 256 + v * 16 + u] = palette index, -1 = transparent (part base color)

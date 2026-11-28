@@ -15,6 +15,7 @@ the height of the thing's middle for crosshair picking.
 from models_tex import *
 from models_npc import _MN_PERSON, _MN_SHOE, _MN_SHOE_T
 from models_env import _ME_HAND_TRUCK
+from models_phys import PH_MODELS     # REALISM: 132-136 door leaves, receipt, coffee stream
 
 _R3_CNT = 1.0           # checkout counter / office desk top
 _R3_CFE = 0.95          # coffee counter top
@@ -78,7 +79,7 @@ _R3_LOTTO_CASE = [
     (0.121, 0.0, 0.002, 0.29, _R3_CNT + 0.02, _R3_CNT + 0.40, TX_LOTTO_CASE, (32, 38, 62), 3, 0, 0, 0),
     (0.121, 0.0, 0.002, 0.29, _R3_CNT + 0.02, _R3_CNT + 0.40, TX_LOTTO_EMPTY, (32, 38, 62), 2, 0, 0, 0),
     (0.02, 0.0, 0.12, 0.31, _R3_CNT + 0.42, _R3_CNT + 0.50, (170, 42, 36), (150, 30, 28), 0, 0, 0, 2),  # lit header
-    (0.15, -0.10, 0.03, 0.035, _R3_CNT + 0.10, _R3_CNT + 0.104, _R3_YELLOW, _R3_YELLOW, 3, 0, 0, 1),   # ticket tongue
+    (0.15, -0.10, 0.03, 0.035, _R3_CNT + 0.10, _R3_CNT + 0.104, _R3_YELLOW, _R3_YELLOW, 1.0, 0, 0, 1),   # ticket tongue (feeds out: obj_anim)
     (0.0, 0.0, 0.13, 0.31, _R3_CNT, _R3_CNT + 0.02, _R3_BLACK, _R3_BLACK, 0, 0, 0, 1),
 ]
 # 104 K_SCRATCH_CARD: one card propped on the counter (2)
@@ -703,7 +704,10 @@ _R3V_SPRAY = _R3_ARM_R + [
     (0.41, -0.14, 0.035, 0.05, -0.40, -0.17, TX_SPRAY_LABEL, (60, 150, 200), 0, 0, 0, 4),     # bottle below the hand
     (0.42, -0.14, 0.05, 0.02, -0.15, -0.10, _R3_WHITE, (232, 230, 222), 0, 0, 0, 0),         # trigger head
     (0.475, -0.14, 0.01, 0.01, -0.135, -0.115, _R3_RED, _R3_RED, 0, 0, 0, 0),                # nozzle
-    (0.445, -0.15, 0.01, 0.012, -0.19, -0.14, _R3M_SKIN, _R3M_SKIN, 0, 0, 0, 0),               # finger on the trigger
+    (0.452, -0.14, 0.006, 0.01, -0.165, -0.125, (40, 40, 44), (40, 40, 44), 3, 0, 0, 0),    # trigger lever
+    (0.462, -0.15, 0.01, 0.012, -0.19, -0.14, _R3M_SKIN, _R3M_SKIN, 3, 0, 0, 0),               # finger on the trigger
+    (0.438, -0.14, 0.006, 0.01, -0.165, -0.125, (40, 40, 44), (40, 40, 44), 2, 0, 0, 0),    # squeezed
+    (0.446, -0.15, 0.01, 0.012, -0.185, -0.135, _R3M_SKIN, _R3M_SKIN, 2, 0, 0, 0),
 ]
 _R3V_RAG = _R3_ARM_R + [
     (0.42, -0.17, 0.05, 0.045, -0.235, -0.16, _R3M_SKIN, _R3M_SKIN, 0, 0, 0, 0),
@@ -803,6 +807,15 @@ _R3V_BROOM_C = [(p[0], -p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9], -p
 _R3V_TABLET_C = [(p[0], -p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9], -p[10], p[11]) for p in _R3V_TABLET]
 _R3V_BOARD_C = [(p[0], -p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9], -p[10], p[11]) for p in _R3V_BOARD]
 _R3V_HAMMER_C = [(p[0], -p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9], -p[10], p[11]) for p in _R3V_HAMMER]
+# 137: Karen standing with her arms crossed (REALISM swaps 140 <-> 137 while she waits)
+_R3_KAREN_X = _R3_KAREN[:7] + [
+    (0.0, -0.235, 0.055, 0.055, 1.13, 1.4235, -1, -1, 0, 1, 0, 0),                    # upper arms
+    (0.0, 0.235, 0.055, 0.055, 1.13, 1.4235, -1, -1, 0, 1, 0, 0),
+    (0.14, 0.0, 0.05, 0.22, 1.09, 1.18, -1, -1, 0, 0, 7, 0),                          # forearms, crossed
+    (0.16, 0.0, 0.05, 0.22, 1.15, 1.24, -1, -1, 0, 0, -7, 0),
+    (0.15, -0.2, 0.04, 0.035, 1.16, 1.23, -4, -4, 0, 0, 0, 1),                        # hands at the elbows
+    (0.13, 0.2, 0.04, 0.035, 1.10, 1.17, -4, -4, 0, 0, 0, 1),
+] + _R3_KAREN[11:13] + [(0.04, -0.3, 0.11, 0.05, 0.92, 1.12, (120, 30, 40), (100, 24, 32), 0, 0, 0, 0)]
 ROUND3_FIRST_KIND = 99
 ROUND3_MODELS = [
     _R3_HEIGHT_MARKS,  # 99
@@ -838,12 +851,8 @@ ROUND3_MODELS = [
     _R3_GUARDRAIL,  # 129
     _R3_HEADLIGHTS,  # 130
     _R3_GAS_NOZZLE,  # 131
-    [],  # 132
-    [],  # 133
-    [],  # 134
-    [],  # 135
-    [],  # 136
-    [],  # 137
+] + PH_MODELS + [
+    _R3_KAREN_X,  # 137 Karen, arms crossed (REALISM swaps her kind while she waits)
     [],  # 138
     [],  # 139
     _R3_KAREN,  # 140
@@ -910,16 +919,16 @@ ROUND3_MODELS = [
 # viewmodel kinds (draw at the camera, like 60-68)
 R3_VM_KINDS = [190, 191, 192, 193, 194, 195, 196, 197]
 # collision radius (walkable) and draw distance; models.py merges these with ENV_SOLID/ENV_DRAW
-R3_SOLID_K = [100, 120, 121, 122, 123, 124, 125, 126, 128, 129, 140, 141, 142, 143, 144, 145, 146, 165, 166, 176,
+R3_SOLID_K = [137, 100, 120, 121, 122, 123, 124, 125, 126, 128, 129, 140, 141, 142, 143, 144, 145, 146, 165, 166, 176,
               179, 189]
-R3_SOLID_R = [0.25, 1.0, 1.1, 1.05, 0.95, 1.3, 0.05, 0.08, 4.0, 0.3, 0.25, 0.28, 0.25, 0.25, 0.25, 0.25, 0.18,
+R3_SOLID_R = [0.25, 0.25, 1.0, 1.1, 1.05, 0.95, 1.3, 0.05, 0.08, 4.0, 0.3, 0.25, 0.28, 0.25, 0.25, 0.25, 0.25, 0.18,
               0.25, 0.35, 0.25, 1.2, 0.05]
-_R3_SMALL = [99, 101, 102, 104, 106, 107, 108, 110, 113, 116, 117, 118, 131, 147, 148, 161, 163, 169, 170, 178,
+_R3_SMALL = [135, 136, 99, 101, 102, 104, 106, 107, 108, 110, 113, 116, 117, 118, 131, 147, 148, 161, 163, 169, 170, 178,
              182, 187, 188, 198, 199]
 _R3_ROOM = [100, 103, 105, 109, 111, 112, 114, 115, 119, 162, 164, 167, 168, 172, 173, 174, 175, 176, 177, 180,
             181, 183, 184, 185, 186]
 _R3_OUT = [125, 126, 127, 129, 130, 160, 166, 171, 189]
-_R3_FAR = [120, 121, 122, 123, 124, 128, 179, 165]
+_R3_FAR = [132, 133, 134, 120, 121, 122, 123, 124, 128, 179, 165]
 R3_DRAW_K = _R3_SMALL + _R3_ROOM + _R3_OUT + _R3_FAR
 R3_DRAW_D = [7.0] * len(_R3_SMALL) + [11.0] * len(_R3_ROOM) + [24.0] * len(_R3_OUT) + [60.0] * len(_R3_FAR)
 # face tiles (MP_FACE = 1 on parts textured with one of these); FACE_TEX[obj_pose] for people

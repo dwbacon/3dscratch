@@ -514,9 +514,21 @@ def cust_on_browse(n):
     if ob_p == P_THIEF and npc_n[n] == 0 and npc_stealing[n] == 0:
         npc_stealing[n] = 1          # pockets a candy bar (CCTV / the player can see it)
     elif ob_p == P_DRUNK and random.random() < 0.6:
-        jobs_spawn_mess(4 if random.random() < 0.5 else 0, obj_x[ob_o] + cosd(npc_face[n]) * 0.5,
-                        obj_y[ob_o] + sind(npc_face[n]) * 0.5)
-        npc_sfx(n, "glass_break")
+        # REALISM: he bumps the shelf; something tumbles off it (a box-sized item) or a bottle
+        # falls and smashes, and the spill spreads where it broke
+        ob_x = obj_x[ob_o] + cosd(npc_face[n]) * 0.45
+        ob_y = obj_y[ob_o] + sind(npc_face[n]) * 0.45
+        if random.random() < 0.45:
+            ob_j = jobs_misplaced_item(ob_x, ob_y)
+            if ob_j >= 0:
+                phys_knock(job_eo[ob_j], 0.2, -1.0, -cosd(npc_face[n]) * 0.9, -sind(npc_face[n]) * 0.9, 0)
+        else:
+            ob_j = jobs_spawn_mess(4 if random.random() < 0.5 else 0, ob_x, ob_y)
+            if ob_j >= 0:
+                phys_spread(job_ed[ob_j], dec_r[job_ed[ob_j]], 1.0, 0.5)
+            ob_b = spawn_obj(147, ob_x + cosd(npc_face[n]) * 0.25, ob_y + sind(npc_face[n]) * 0.25, npc_face[n])
+            obj_pose[ob_b] = 2
+            phys_knock(ob_b, 0.25, -1.0, -cosd(npc_face[n]) * 0.6, -sind(npc_face[n]) * 0.6, 1)
         cust_say(n, "cust3_drunk_knock")
     elif ob_p == P_IDIOT and npc_var[n] % 100 == 4 and npc_ev[n] == 0:
         npc_ev[n] = 1

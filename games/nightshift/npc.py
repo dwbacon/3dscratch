@@ -36,6 +36,7 @@ from models import MODEL_SOLID, MODEL_COUNT, N_KINDS
 from kinds3 import *
 from models_place import *
 from engine import *
+from physics import *          # REALISM: doors, falling things, spills (phys_update)
 from audio import *
 from script_lines import *
 from customers import *        # round 3: personalities + checkout POV (CUSTOMERS)
@@ -226,6 +227,10 @@ CAR_ROAD_Y = 0.6
 
 NPC_WALK_SPEED = 1.25
 NPC_RUN_SPEED = 3.0
+NPC_ITEM_POSES = [0, 2, 3, 4]         # K_CUST_ITEM looks: chips, beer, energy+candy, smokes
+NPC_ACCEL = 2.6                    # m/s^2 (REALISM: start / stop easing)
+NPC_GAIT_A = 2.6                   # obj_anim amplitude: shoes +-0.28 m = 0.56 m steps
+NPC_GAIT_DEG = 90 / (0.108 * NPC_GAIT_A)   # walk phase per meter so the planted foot doesn't slide
 RAY_CHASE_SPEED = 2.4
 RAY_STALK_CHASE = 1.9                # before 3:00 AM: faster than walking, slower than running
 RAY_SPOT_PAUSE = 0.9                 # he stops and stares for a beat when he first sees you
@@ -300,6 +305,13 @@ def npc_init():
     npc_blk = [0] * NPC_MAX
     npc_lsx = [0] * NPC_MAX
     npc_lsy = [0] * NPC_MAX
+    # REALISM: walking speed (eases in/out), gesture timer/length/kind, item set on the counter
+    npc_v = [0] * NPC_MAX
+    npc_mv = [0] * NPC_MAX
+    npc_gt = [0] * NPC_MAX
+    npc_gl = [1] * NPC_MAX
+    npc_gk = [0] * NPC_MAX
+    npc_item = [-1] * NPC_MAX
     npc_queue = []
     npc_sk = []
     npc_sa = []
@@ -577,7 +589,14 @@ def npc_move_toward(n, ax, ay, speed, final):
     move_toward_dist = math.sqrt(move_toward_dx * move_toward_dx + move_toward_dy * move_toward_dy)
     if move_toward_dist < 0.0001:
         return
-    move_toward_step = speed * dt
+    # REALISM: accelerate / brake like a person (no instant start), slow down to turn sharply
+    move_toward_v = min(speed, npc_v[n] + NPC_ACCEL * dt)
+    if move_toward_v < npc_v[n] - NPC_ACCEL * 1.5 * dt:
+        move_toward_v = npc_v[n] - NPC_ACCEL * 1.5 * dt
+    move_toward_v = move_toward_v * max(0.3, cosd(min(80, abs(npc_adiff(atan2d(move_toward_dy, move_toward_dx), obj_yaw[move_toward_o])))))
+    npc_v[n] = move_toward_v
+    npc_mv[n] = 1
+    move_toward_step = move_toward_v * dt
     if final == 1 and move_toward_step > move_toward_dist:
         move_toward_step = move_toward_dist
     move_toward_nx = move_toward_x + move_toward_dx / move_toward_dist * move_toward_step
@@ -629,9 +648,11 @@ def npc_move_toward(n, ax, ay, speed, final):
             obj_x[move_toward_o] = obj_x[move_toward_o] - move_toward_dy / move_toward_dist * move_toward_w
             obj_y[move_toward_o] = obj_y[move_toward_o] + move_toward_dx / move_toward_dist * move_toward_w
         move_toward_dx = move_toward_dx + sind(npc_ph[n] * 0.3) * move_toward_dist * 0.5
-    npc_turn(move_toward_o, atan2d(move_toward_dy, move_toward_dx), 540)
-    npc_ph[n] = npc_ph[n] + speed * dt * 277
-    obj_anim[move_toward_o] = sind(npc_ph[n])
+    npc_turn(move_toward_o, atan2d(move_toward_dy, move_toward_dx), 320 if speed < 2 else 520)
+    # gait: feet move linearly (planted foot keeps pace with the ground, 0 sliding), arms opposite
+    npc_ph[n] = npc_ph[n] + move_toward_v * dt * NPC_GAIT_DEG
+    move_toward_p = (npc_ph[n] % 360) / 180
+    obj_anim[move_toward_o] = (2 * abs(move_toward_p - 1) - 1) * NPC_GAIT_A * min(1, 0.35 + move_toward_v)
 
 
 def npc_walk(n, speed):
@@ -646,6 +667,7 @@ def npc_walk(n, speed):
     walk_dist = math.sqrt(walk_dx * walk_dx + walk_dy * walk_dy)
     if walk_dist < 0.07:
         obj_anim[walk_o] = obj_anim[walk_o] * 0.8
+        npc_v[n] = 0
         return 1
     # close but jostled by other people (or the player): good enough after a moment
     if walk_dist < 0.45:
@@ -685,14 +707,9 @@ def npc_walk(n, speed):
     walk_final = 0
     if walk_ax == walk_tx and walk_ay == walk_ty:
         walk_final = 1
-    npc_move_toward(n, walk_ax, walk_ay, speed, walk_final)
-    # door chime when crossing the front door
-    walk_c = npc_cell(obj_x[walk_o], obj_y[walk_o])
-    if walk_c != npc_lc[n]:
-        if walk_c >= 0 and NPC_FRONTCELL[walk_c] == 1 and npc_lc[n] >= 0:
-            if NPC_FRONTCELL[npc_lc[n]] == 0 and npc_role[n] != R_HUNTER:
-                npc_sfx(n, "door_chime")
-        npc_lc[n] = walk_c
+    # brake into the final spot (0.3 m/s at the mark)
+    npc_move_toward(n, walk_ax, walk_ay, min(speed, 0.3 + walk_dist * 1.4) if walk_final == 1 else speed, walk_final)
+    npc_lc[n] = npc_cell(obj_x[walk_o], obj_y[walk_o])     # (the door chime rings when the door opens: physics.py)
     return 0
 
 
@@ -795,6 +812,10 @@ def npc_new(role, kind, x, y, yaw):
     npc_hy[new_n] = y
     npc_ev[new_n] = 0
     npc_prepay[new_n] = 0
+    npc_v[new_n] = 0
+    npc_gt[new_n] = 0
+    npc_gk[new_n] = 0
+    npc_item[new_n] = -1
     if cust_faces_all > 0 and role == R_CUST:
         npc_set_face(new_o, cust_faces_all)
     return new_n
@@ -807,6 +828,7 @@ def npc_remove(n):
     if remove_o < 0:
         return
     npc_dequeue(n)
+    npc_drop_item(n)
     if npc_carid[n] >= 0:
         traffic_customer_lost(npc_carid[n])     # driver gone (dead, arrested, cleared): car stays
         npc_carid[n] = -1
@@ -1096,7 +1118,8 @@ def npc_checkout_done(obj):
     if npc_role[checkout_done_n] == R_CUST:
         checkout_done_hold = cust_checkout_bye(checkout_done_n)
     npc_st[checkout_done_n] = ST_PAY
-    npc_t[checkout_done_n] = checkout_done_hold
+    npc_t[checkout_done_n] = max(checkout_done_hold, 1.2)
+    npc_gesture(checkout_done_n, 3, 1.1)        # hands over the cash, takes the bag
 
 
 def npc_leave(n):
@@ -1329,6 +1352,7 @@ def npc_update_person(n):
             npc_t[n] = random.uniform(2.5, 6)
             if update_person_role == R_CUST:
                 cust_on_browse(n)
+                npc_gesture(n, 1, 1.5)          # reaches for something on the shelf
             if update_person_role == R_GIL:
                 npc_say("gil_order", 0)
                 npc_st[n] = ST_GIL_PACE
@@ -1359,6 +1383,8 @@ def npc_update_person(n):
                         obj_z[npc_coins_obj] = 0
                 elif update_person_role == R_CUST or update_person_role == R_COP:
                     cust_front_greet(n)
+            if len(npc_queue) > 0 and npc_queue[0] == n and update_person_role == R_CUST and npc_item[n] < 0:
+                npc_gesture(n, 2, 1.3)          # sets the items on the counter
     elif update_person_st == ST_QUEUE_WAIT:
         npc_turn(update_person_o, 270, 300)
         obj_anim[update_person_o] = obj_anim[update_person_o] * 0.85
@@ -1867,6 +1893,9 @@ def npc_update():
             else:
                 npc_update_person(n)
     npc_separate()
+    for n in range(NPC_MAX):
+        if npc_obj[n] >= 0:
+            npc_body(n)
     cust_tick()
     npc_count = update_cnt
     npc_queue_len = len(npc_queue)
@@ -1885,6 +1914,60 @@ def npc_update():
     if npc_dbg_t <= 0:
         npc_dbg_t = 0.25
         npc_make_debug()
+    phys_update()
+
+
+# ------------------------------------------------------------------ REALISM: gestures, idle, items
+
+def npc_gesture(n, kind, length):
+    """right arm reaches out and back over length s (kind 1 shelf, 2 put items on the counter,
+    3 pay / take the bag)."""
+    npc_gt[n] = length
+    npc_gl[n] = length
+    npc_gk[n] = kind
+
+
+def npc_drop_item(n):
+    if npc_item[n] >= 0:
+        free_obj(npc_item[n])
+        npc_item[n] = -1
+
+
+def npc_body(n):
+    """after the state machine: gestures override the arms, idle people shift their weight,
+    Karen crosses her arms while she waits."""
+    body_o = npc_obj[n]
+    body_k = obj_k[body_o]
+    body_st = npc_st[n]
+    if npc_mv[n] == 0:
+        npc_v[n] = 0
+    npc_mv[n] = 0
+    if body_st != ST_QUEUE_WAIT and body_st != ST_QUEUE_GO and body_st != ST_PAY and npc_item[n] >= 0:
+        npc_drop_item(n)
+    if body_k == NPC_K_BODY:
+        return
+    if npc_gt[n] > 0:
+        npc_gt[n] = npc_gt[n] - dt
+        body_p = 1 - npc_gt[n] / npc_gl[n]
+        body_a = 0
+        if body_p > 0.2:
+            body_a = sind(min(1, (body_p - 0.2) / 0.8) * 180)
+        obj_anim[body_o] = 1.7 * body_a
+        if body_p > 0.6 and npc_gk[n] == 2:
+            npc_gk[n] = 0
+            npc_drop_item(n)
+            body_x = max(33.6 * CELL, min(44.4 * CELL, obj_x[body_o] + 0.32))
+            npc_item[n] = spawn_obj(147, body_x, 19.55 * CELL, random.randint(-20, 20) + 270)
+            obj_pose[npc_item[n]] = NPC_ITEM_POSES[random.randint(0, 3)]
+            phys_drop(npc_item[n], 0.06, 0, 0, 0)
+        if body_p > 0.6 and npc_gk[n] == 3:
+            npc_gk[n] = 0
+            npc_drop_item(n)
+    elif npc_v[n] < 0.05 and abs(obj_anim[body_o]) < 0.3 and body_st != ST_STARE and body_st != ST_GLIMPSE:
+        # standing: slow weight shifts from foot to foot (and the body sways a little with it)
+        obj_anim[body_o] = 0.14 * sind(timer() * 38 + n * 97)
+    if body_k == 140 or body_k == K_KAREN_CROSSED:
+        obj_k[body_o] = K_KAREN_CROSSED if (body_st == ST_QUEUE_WAIT and npc_gt[n] <= 0) else 140
 
 
 def npc_make_debug():

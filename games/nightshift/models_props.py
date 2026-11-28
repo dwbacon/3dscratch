@@ -89,7 +89,7 @@ PM_REGISTER = [
     (-0.13, 0.0, 0.02, 0.12, 0.29, 0.43, TX_REG_SCREEN, _PM_BLACK, 0, 0, 180, 2),   # customer display (faces -x)
     (-0.06, -0.16, 0.08, 0.06, 0.16, 0.25, (40, 40, 44), (50, 50, 54), 0, 0, 0, 0), # receipt printer
     (-0.06, -0.16, 0.003, 0.035, 0.25, 0.31, _PM_WHITE, _PM_WHITE, 0, 0, 0, 1),     # receipt paper
-    (0.30, 0.0, 0.10, 0.19, 0.01, 0.09, _PM_STEEL, (70, 110, 70), 2, 0, 0, 0),      # open drawer, bills (pose 1)
+    (0.093, 0.0, 0.10, 0.19, 0.01, 0.09, _PM_STEEL, (70, 110, 70), 1.9, 0, 0, 0),  # drawer, bills: slides out with obj_anim (REALISM)
 ]
 
 # 9 K_BOX: cardboard stock box (3)

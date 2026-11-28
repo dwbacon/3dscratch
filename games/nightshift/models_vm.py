@@ -142,3 +142,53 @@ K_VM_FIST = 68
 # held item name (DESIGN `held`) -> viewmodel kind; "" -> K_VM_REACH only while reaching
 VM_HELD_NAMES = ["mop", "cup", "box", "bag", "flashlight", "photo", "bucket"]
 VM_HELD_KINDS = [61, 62, 63, 64, 65, 66, 67]
+
+# ---- animation rig parts (kinds 149-153, slotted into models_round3's free 149-159) ----------
+# Hands are drawn at the grip point (origin = where the pole passes through the fist), in
+# the same camera-style frame (x forward, y LEFT, z up); sleeves are pen capsules (engine).
+_RG_KN = (196, 152, 116)
+_RIG_FIST_R = [
+    (-0.004, -0.014, 0.026, 0.024, -0.036, 0.032, _MV_SKIN_D, _MV_SKIN, 0, 1, 0, 0),      # back of the hand
+    (0.02, 0.002, 0.012, 0.033, -0.034, 0.027, _MV_SKIN, _MV_SKIN, 0, 0, 0, 0),         # fingers round the front
+    (0.033, 0.003, 0.003, 0.031, -0.024, 0.018, _RG_KN, _RG_KN, 0, 0, 0, 0),            # knuckle creases
+    (0.008, 0.024, 0.018, 0.011, 0.018, 0.04, _MV_SKIN, _MV_SKIN, 0, 0, 0, 0),          # thumb over the top
+]
+_RIG_FIST_L = [(p[0], -p[1]) + p[2:] for p in _RIG_FIST_R]
+# mop head lying on the floor (object frame: x forward, y left before conversion; z from the floor)
+_RIG_MOPHEAD = [
+    (0.0, 0.0, 0.13, 0.21, 0.0, 0.045, (196, 192, 174), (210, 206, 188), 0, 0, 0, 0),   # strands mass
+    (0.115, -0.13, 0.04, 0.05, 0.0, 0.035, (182, 178, 160), (204, 200, 182), 0, 1, 0, 0),   # shaggy edge clumps
+    (0.125, 0.0, 0.04, 0.06, 0.0, 0.03, (182, 178, 160), (204, 200, 182), 0, 1, 0, 0),
+    (0.115, 0.13, 0.04, 0.05, 0.0, 0.035, (182, 178, 160), (204, 200, 182), 0, 1, 0, 0),
+    (0.0, 0.0, 0.035, 0.13, 0.045, 0.075, (96, 100, 106), (150, 154, 158), 0, 0, 0, 0),   # clamp
+    (0.0, 0.0, 0.022, 0.022, 0.075, 0.13, (60, 64, 70), (96, 100, 106), 0, 1, 0, 0),     # socket
+]
+_RIG_BROOMHEAD = [
+    (0.0, 0.0, 0.045, 0.18, 0.0, 0.075, (196, 170, 110), (196, 170, 110), 0, 0, 0, 0),   # bristles
+    (0.0, 0.0, 0.05, 0.185, 0.0, 0.016, (150, 124, 74), (150, 124, 74), 0, 0, 0, 0),     # worn tips
+    (0.0, 0.0, 0.035, 0.17, 0.075, 0.12, (180, 40, 36), (200, 56, 50), 0, 0, 0, 0),      # block
+    (0.0, 0.0, 0.016, 0.016, 0.12, 0.16, (60, 64, 70), (96, 100, 106), 0, 1, 0, 0),      # socket
+]
+# window squeegee in the right hand, blade up (camera space like 60-68)
+_RIG_SQUEEGEE = [
+    (0.26, -0.21, 0.10, 0.05, -0.32, -0.22, _MV_SLEEVE, _MV_SLEEVE_T, 0, 1, 15, 0),     # forearm
+    (0.35, -0.19, 0.02, 0.052, -0.27, -0.19, _MV_CUFF, _MV_CUFF, 0, 0, 15, 0),
+    (0.40, -0.17, 0.04, 0.036, -0.235, -0.165, _MV_SKIN, _MV_SKIN, 0, 0, 0, 0),         # fist
+    (0.41, -0.16, 0.013, 0.013, -0.17, -0.06, (30, 30, 34), (44, 44, 50), 0, 1, 0, 0),   # handle up
+    (0.415, -0.16, 0.014, 0.15, -0.065, -0.035, (150, 154, 158), (176, 178, 180), 0, 0, 0, 0),   # blade holder
+    (0.432, -0.16, 0.004, 0.155, -0.07, -0.03, (26, 26, 30), (26, 26, 30), 0, 0, 0, 0),  # rubber edge
+    (0.43, -0.135, 0.022, 0.01, -0.21, -0.18, _MV_SKIN_D, _MV_SKIN, 0, 0, 0, 1),        # thumb
+]
+K_RIG_FIST_R = 149
+K_RIG_FIST_L = 150
+K_RIG_MOPHEAD = 151
+K_RIG_BROOMHEAD = 152
+K_VM_SQUEEGEE = 153
+RIG_FIRST_KIND = 149
+_RIG_VM = [[(p[0], -p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9], -p[10], p[11]) for p in m]
+           for m in [_RIG_FIST_R, _RIG_FIST_L, _RIG_MOPHEAD, _RIG_BROOMHEAD, _RIG_SQUEEGEE]]
+RIG_MODELS = _RIG_VM
+# pen colors for capsules / mist (palette indices: models.py RIG_PAL): sleeve, sleeve lit,
+# mop wood, wood lit, broom stick, broom lit, mist, plunger stick
+RIG_PAL_RGB = [_MV_SLEEVE, _MV_SLEEVE_T, _MV_WOOD, (170, 128, 84), (180, 40, 36), (200, 56, 50), (232, 230, 222),
+               (176, 178, 180)]

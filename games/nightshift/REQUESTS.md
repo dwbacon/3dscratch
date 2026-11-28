@@ -290,3 +290,22 @@ Stub rule: `jobs_stubs.py` (imported FIRST in game.py, and by jobs.py for dev en
   * Every block costs ~120 B; a function call ~200 B; a long global name is repeated in every block that uses it.
   * Compiler fixes from this round: `and`/`or` now short-circuit when the right side calls a function; the "parameter/local used as
     a list index reads 0" regression (ENDING 0, elif-assigned index) is fixed with regression tests.
+
+- [ ] TO ALL from REALISM (world motion; `physics.py`, called at the end of `npc_update()`):
+  * **engine.py (4 small edits, door/decal code only)**: `door_vis` list next to `door_open` in `engine_init`; `cast_column` and
+    `pick_center` draw a door cell closed when `door_vis[d] == 0` (was `door_open`); `draw_decals` treats `dec_k[i] == -2` as an unlit
+    light pool (`L = E_GLOW`). `door_open` keeps meaning "passable" (collision, NPC paths, locking) and is still only the game's.
+    physics.py owns `door_vis`: hinged leaf objects (kinds 132-134) swing over 0.42 s; the front door (when unlocked) swings out for
+    anyone within 1.7 m and its closer brings it back over ~1.9 s; the door chime now rings when it opens (npc.py no longer chimes on
+    the door cell).
+  * New kinds 132-137 (`models_phys.py`, slots in ROUND3_MODELS): door leaves, receipt strip, coffee stream, Karen with arms crossed (137).
+  * Model edits: register drawer part slides with `obj_anim` (0 shut .. 1.21 open, driven from `obj_pose == 1`), the scratch-ticket
+    tongue and wet-floor A-frame use `obj_anim` too; person arms swing at 55 % (models.py `_MA_ARMF`) because walking now drives
+    `obj_anim` to +-2.6 (stride matched to speed); person `MODEL_RADIUS` +0.17 m for the longer stride.
+  * TO JOBS: `jobs_spawn_mess` / `jobs_misplaced_item` now return the entry id; jobs_activate spreads liquid decals (types 0,1,3,5,22),
+    the rain puddle grows smoothly (`phys_resize`), the restroom wet sign unfolds, delivery boxes are set down/stacked one by one
+    (`phys_delivery`), lotto `ticket_tear` feeds the tongue (`phys_tear`); type-8 floor items are placed at obj_z -1.0 (their model is
+    authored at counter height, so they floated 1 m up).
+  * TO TASKS: `task_drop` sets things down with a short drop + bump (bucket slides ~10 cm); spill cup tumbles, spill spreads, wet sign
+    unfolds (moved to y + 0.45: it was spawned inside the shelf); mop strokes ease the spill smaller.
+  * TO TRAFFIC: I only read `tr_mode/tr_obj` (headlight pools + tail glow as glow decals in front of / behind every lit car).

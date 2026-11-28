@@ -28,6 +28,7 @@ from jobs_stubs import *      # fallbacks for other agents' functions (game.py i
 from world import *
 from kinds3 import *
 from money import *
+from physics import *          # REALISM: spills spread, boxes set down, ticket feed
 
 JT = 400                      # task_tk for job entry j = JT + j
 JOB_ALPHA = 85
@@ -291,6 +292,8 @@ def jobs_new(t, x, y):
     if t < JN_MESS_T:
         if JB_MODEL[t] >= 0:
             job_eo[j] = spawn_obj(JB_MODEL[t], x, y, random.randint(0, 359))
+            if JB_MODEL[t] == K_CUST_ITEM_J:
+                obj_z[job_eo[j]] = -1.0             # counter-height model: on the floor (REALISM)
     jobs_activate(j, t)
     return j
 
@@ -305,6 +308,8 @@ def jobs_activate(j, t):
         obj_hide[job_eo[j]] = 0
     if JB_RGB[t] >= 0:
         job_ed[j] = add_decal(job_ex[j], job_ey[j], JB_R[t], JB_RGB[t], JOB_ALPHA)
+        if t <= 1 or t == 3 or t == 5 or t == 22:
+            phys_spread(job_ed[j], JB_R[t], 3.0 if t == 22 else 1.0, 0)     # liquids spread out
     if job_seen[t] == 0:
         job_seen[t] = 1
         if JB_LINE[t] != "":
@@ -332,11 +337,11 @@ def jobs_mess_spot(t):
 
 
 def jobs_spawn_mess(kind, x, y):
-    jobs_new(max(0, min(4, kind)), x, y)
+    return jobs_new(max(0, min(4, kind)), x, y)
 
 
 def jobs_misplaced_item(x, y):
-    jobs_new(8, x, y)
+    return jobs_new(8, x, y)
 
 
 def jobs_restroom_used():
@@ -354,6 +359,7 @@ def jobs_dirty_rr(r):
         jobs_new(5, 26.5 * CELL, 41 * CELL)
         if job_sign < 0:
             job_sign = spawn_obj(K_WET_SIGN_J, 23.6 * CELL, 38 * CELL, 200)
+            phys_unfold(job_sign)
     else:
         jobs_activate(r, JST_TYPE[r])
 
@@ -835,6 +841,7 @@ def jobs_lotto_e():
     if job_lr_on == 1:
         job_have[job_lr_g] += 1
         sfx("ticket_tear")
+        phys_tear()
         task_act("reach", 0.3)
         if job_have[0] + job_have[1] + job_have[2] >= job_want[0] + job_want[1] + job_want[2]:
             ok = 1 if job_have[0] == job_want[0] and job_have[1] == job_want[1] and job_have[2] == job_want[2] else 0
@@ -849,6 +856,7 @@ def jobs_lotto_e():
         return
     money_add(-200, "bought")
     sfx("ticket_tear")
+    phys_tear()
     job_sc_ray = 0
     r = random.randint(1, 100)
     job_sc_win = 0
@@ -1145,7 +1153,7 @@ def jobs_world_tick():
             flood_set(job_en[JS_FLOOD] * 7)
         if job_en[JS_RAIN] > 0 and job_en[JS_BOARD] > 0 and job_en[JS_RAIN] < 10:
             job_en[JS_RAIN] += 1
-            dec_r[job_ed[JS_RAIN]] = JB_R[22] * (0.6 + job_en[JS_RAIN] * 0.2)
+            phys_resize(job_ed[JS_RAIN], JB_R[22] * (0.6 + job_en[JS_RAIN] * 0.2), 11.5)   # grows with the rain
             dec_a[job_ed[JS_RAIN]] = JOB_ALPHA
         if job_en[JS_FLOOD] >= 14 and job_flood_trip == 0:
             job_flood_trip = 1
@@ -1168,6 +1176,7 @@ def jobs_delivery_arrived():
         job_db.append(o)
         job_dbc.append(c)
         job_dbs.append(0)
+        phys_delivery(o, c)                 # REALISM: set down and stacked one by one
 
 
 def jobs_window_break():

@@ -77,6 +77,7 @@ def fill_band(y0, y1, color):
 def engine_init():
     global eng_vm, eng_frames, pick_obj, pick_dist, pick_cell, pick_x, pick_y, eng_state, eng_flick_t
     global eng_cols, eng_col_w, eng_pen, eng_cap, eng_cap2, sp_x, sp_y, sp_d, vm_kind, vm_fwd, vm_left, vm_up, vm_yaw, vm_pitch
+    global vm_sh, vm_L, fl_ox
     global eng_tv, eng_lb, eng_lit_key, map_version, flood_level, tele_count, tele_last
     eng_frames = 0
     eng_lit_key = -1
@@ -107,6 +108,19 @@ def engine_init():
     vm_up = 0
     vm_yaw = 0
     vm_pitch = 0
+    vm_sh = 0
+    vm_L = 0
+    fl_ox = 0
+    rd_t = []
+    rd_k = []
+    rd_f = []
+    rd_l = []
+    rd_u = []
+    rd_f2 = []
+    rd_l2 = []
+    rd_u2 = []
+    rd_a = []
+    rd_b = []
     obj_k = []
     obj_x = []
     obj_y = []
@@ -126,8 +140,10 @@ def engine_init():
     dec_k = []
     dec_c = []
     door_open = []
+    door_vis = []                   # drawn closed when 0 (REALISM physics.py swings the leaves)
     for d in range(N_DOORS):
         door_open.append(DOOR_OPEN_DEFAULT[d])
+        door_vis.append(DOOR_OPEN_DEFAULT[d])
     ray_dx = [0] * MAX_COLS
     ray_dy = [0] * MAX_COLS
     fl_col = [0] * MAX_COLS
@@ -677,7 +693,7 @@ def pick_center(reach):
         lo = LO[g]
         d = DOOR_ID[g]
         if d >= 0:
-            if door_open[d] == 0:
+            if door_vis[d] == 0:
                 lo = HI[g]
         if z < lo or z > HI[g]:
             hit_t = t1
@@ -936,7 +952,7 @@ def cast_column(col):
         ply = 0
         if t >= TY_DOOR_FRONT and t <= TY_DOOR_EXIT:
             dd = DOOR_ID[g]
-            if door_open[dd] == 0:
+            if door_vis[dd] == 0:
                 door = DOOR_KIND[dd]
                 if door > 0:
                     lo = hi
@@ -1272,6 +1288,8 @@ def draw_decals():
                                 L = out_light(dec_x[i], dec_y[i])
                             if flashlight_on == 1:
                                 L = BOOST[L * NF + flash_level((sp_x / 240) * (sp_x / 240), sp_y, sp_d)]
+                            if dec_k[i] == -2:
+                                L = E_GLOW          # light pool (headlights, lamp reflections): unlit
                             if dec_k[i] >= 0 and dec_r[i] >= DEC_TEX_R:
                                 draw_decal_tex(i, xa, xb, L, cell)
                                 continue
@@ -1464,7 +1482,9 @@ def draw_object(i, dd, hz, clip):
     count = MODEL_COUNT[kind] if dd < LOD_DIST else MODEL_COUNT_FAR[kind]
     textured = 1 if dd < TEX_DIST * 2.5 else 0
     eye = -base_z
-    if obj_x[i] >= 0 and obj_y[i] >= 0 and obj_x[i] < MAP_W * CELL and obj_y[i] < MAP_H * CELL:
+    if clip == 0:
+        L = vm_L                    # held items: lit like the player's cell (not a wall they poke into)
+    elif obj_x[i] >= 0 and obj_y[i] >= 0 and obj_x[i] < MAP_W * CELL and obj_y[i] < MAP_H * CELL:
         L = LW[m_lit[math.floor(obj_y[i] / CELL) * MAP_W + math.floor(obj_x[i] / CELL)]]
     else:
         L = out_light(obj_x[i], obj_y[i])
@@ -1646,21 +1666,172 @@ def draw_object(i, dd, hz, clip):
                         cstroke(sx, ybt, y0, MPAL_C[(E_GLOW if MP_GLOW[b] == 1 else lbot) * N_MPAL + part_color(i, MP_TOP[b])], cb, ct)
 
 
+def rig_clear():
+    """Start this frame's held-item rig (tasks calls it, then rig_obj / rig_line / rig_mist)."""
+    rd_t.clear()
+    rd_k.clear()
+    rd_f.clear()
+    rd_l.clear()
+    rd_u.clear()
+    rd_f2.clear()
+    rd_l2.clear()
+    rd_u2.clear()
+    rd_a.clear()
+    rd_b.clear()
+
+
+def rig_add(t, k, f, l, u, f2, l2, u2, a, b):
+    rd_t.append(t)
+    rd_k.append(k)
+    rd_f.append(f)
+    rd_l.append(l)
+    rd_u.append(u)
+    rd_f2.append(f2)
+    rd_l2.append(l2)
+    rd_u2.append(u2)
+    rd_a.append(a)
+    rd_b.append(b)
+
+
+def rig_seg(x0, y0, x1, y1):
+    """Pen segment clipped to the stage (+ margin), so off-screen ends never get fenced."""
+    t0 = 0
+    t1 = 1
+    dx = x1 - x0
+    dy = y1 - y0
+    for e in range(4):
+        if e == 0:
+            pp = -dx
+            q = x0 + 260
+        elif e == 1:
+            pp = dx
+            q = 260 - x0
+        elif e == 2:
+            pp = -dy
+            q = y0 + 200
+        else:
+            pp = dy
+            q = 200 - y0
+        if abs(pp) < 0.0001:
+            if q < 0:
+                return
+        else:
+            r = q / pp
+            if pp < 0:
+                t0 = max(t0, r)
+            else:
+                t1 = min(t1, r)
+    if t1 >= t0:
+        go_to_xy(x0 + dx * t0, y0 + dy * t0)
+        pen_down()
+        go_to_xy(x0 + dx * t1, y0 + dy * t1)
+        pen_up()
+
+
+def rig_capsule(j, hz, L):
+    """Entry j: 3D capsule (body frame f fwd / l left / u up from the eye) from radius rd_a
+    to rd_b, palette pair rd_k (dark, lit), tapered in 3 pieces, near-clipped at 0.1 m."""
+    f0 = rd_f[j]
+    l0 = rd_l[j]
+    u0 = rd_u[j]
+    f1 = rd_f2[j]
+    l1 = rd_l2[j]
+    u1 = rd_u2[j]
+    r0 = rd_a[j]
+    r1 = rd_b[j]
+    if f0 < 0.1 and f1 < 0.1:
+        return
+    if f0 < 0.1:
+        t = (0.1 - f0) / (f1 - f0)
+        f0 = 0.1
+        l0 += (l1 - l0) * t
+        u0 += (u1 - u0) * t
+        r0 += (r1 - r0) * t
+    elif f1 < 0.1:
+        t = (0.1 - f1) / (f0 - f1)
+        f1 = 0.1
+        l1 += (l0 - l1) * t
+        u1 += (u0 - u1) * t
+        r1 += (r0 - r1) * t
+    c0 = MPAL_C[DIM[L] * N_MPAL + RIG_PAL[rd_k[j]]]
+    c1 = MPAL_C[L * N_MPAL + RIG_PAL[rd_k[j] + 1]]
+    for s in range(3):
+        a = s / 3
+        b = (s + 1) / 3
+        fa = f0 + (f1 - f0) * a
+        fb = f0 + (f1 - f0) * b
+        xa = -PROJ * (l0 + (l1 - l0) * a) / fa
+        ya = hz + PROJ * (u0 + (u1 - u0) * a) / fa
+        xb = -PROJ * (l0 + (l1 - l0) * b) / fb
+        yb = hz + PROJ * (u0 + (u1 - u0) * b) / fb
+        w = PROJ * (r0 + (r1 - r0) * (a + b) / 2) * 4 / (fa + fb)
+        pen_set_color(c0)
+        pen_set_size(w)
+        rig_seg(xa, ya, xb, yb)
+        # lit stripe toward the upper left
+        dl = math.sqrt((xb - xa) ** 2 + (yb - ya) ** 2) + 0.001
+        nx = -(yb - ya) / dl
+        ny = (xb - xa) / dl
+        if ny - nx < 0:
+            nx = -nx
+            ny = -ny
+        pen_set_color(c1)
+        pen_set_size(w * 0.45)
+        rig_seg(xa + nx * w * 0.2, ya + ny * w * 0.2, xb + nx * w * 0.2, yb + ny * w * 0.2)
+
+
 def draw_viewmodel():
-    """First-person hands/held item: VM kind vm_kind drawn at the camera with the
-    camera-space offset (vm_fwd, vm_left, vm_up), no depth test, last."""
-    if vm_kind < 0:
+    """Held item / hands: tasks fills the rig list (rig_clear, rig_add) in the BODY frame
+    (f forward along cam_yaw, l left, u up from the eye; no pitch), and it is drawn with the
+    normal camera (horizon) after the world, so looking up/down shows a real held object.
+    Types: 0 hand/item model (kind rd_k, yaw rd_a, pose rd_b), 3 the same but wall-clipped
+    (a mop head on the floor), 1 capsule (pole / sleeve), 2 mist puff (radius rd_a, 0..1 rd_b)."""
+    if vm_kind < 0 or len(rd_t) == 0:
         return
     i = eng_vm
-    obj_k[i] = vm_kind
-    obj_x[i] = cam_x + vm_fwd * dir_x + vm_left * dir_y
-    obj_y[i] = cam_y + vm_fwd * dir_y - vm_left * dir_x
-    obj_z[i] = cam_z + vm_up
-    obj_yaw[i] = cam_yaw + vm_yaw
-    obj_pose[i] = 0
-    obj_anim[i] = 0
-    draw_object(i, vm_fwd, tand(vm_pitch) * PROJ, 0)
+    global vm_L
+    hz = horizon + vm_sh
+    cell = math.floor(cam_y / CELL) * MAP_W + math.floor(cam_x / CELL)
+    if cell >= 0 and cell < NC and cam_x >= 0 and cam_x < MAP_W * CELL:
+        L = LW[m_lit[cell]]
+    else:
+        L = out_light(cam_x, cam_y)
+    vm_L = L
+    for j in range(len(rd_t)):
+        t = rd_t[j]
+        if t == 0 or t == 3:
+            f = rd_f[j]
+            if f > -0.3:
+                obj_k[i] = rd_k[j]
+                obj_x[i] = cam_x + f * dir_x + rd_l[j] * dir_y
+                obj_y[i] = cam_y + f * dir_y - rd_l[j] * dir_x
+                obj_z[i] = cam_z + rd_u[j]
+                obj_yaw[i] = cam_yaw + rd_a[j]
+                obj_pose[i] = rd_b[j]
+                obj_anim[i] = 0
+                if t == 3:
+                    draw_object(i, f, horizon, 1)
+                else:
+                    draw_object(i, f, hz, 0)
+        elif t == 1:
+            rig_capsule(j, hz, L)
+        elif rd_f[j] > 0.1:
+            # mist: a fan of fine droplets thinning out as it spreads
+            cx = -PROJ * rd_l[j] / rd_f[j]
+            cy = hz + PROJ * rd_u[j] / rd_f[j]
+            rr = PROJ * rd_a[j] / rd_f[j]
+            pen_set_color(MPAL_C[L * N_MPAL + RIG_PAL[6]])
+            n = math.floor(14 * (1 - rd_b[j])) + 2
+            print("MIST " + str(cx) + " " + str(cy) + " " + str(rr) + " " + str(n))
+            for k in range(n):
+                ang = k * 137.5
+                rk = rr * math.sqrt((k + 0.5) / n)
+                pen_set_size(max(1, rr * 0.22 * (1 - rd_b[j])))
+                go_to_xy(cx + cosd(ang) * rk, cy + sind(ang) * rk * 0.7)
+                pen_down()
+                pen_up()
     obj_k[i] = -1
+    pen_set_size(eng_pen)
 
 
 def draw_objects():
@@ -1748,7 +1919,7 @@ def render_world():
         fill_band(-180, hz, GROUND_FAR)
     if flashlight_on == 1:
         for col in range(eng_cols):
-            v = ((col + 0.5) * eng_col_w - 240) / 240
+            v = ((col + 0.5) * eng_col_w - 240) / 240 - fl_ox
             fl_col[col] = v * v
     pen_set_size(eng_pen)
     for col in range(eng_cols):
