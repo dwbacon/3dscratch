@@ -134,6 +134,7 @@ def tasks_init():
     task_vm_cur = -1
     task_vm_show = 0
     task_rig_carry = 0
+    rg_mo = [0] * 8
     task_rig_yv = 0
     task_rig_lyaw = 0
     task_rig_lat = 0
@@ -882,14 +883,7 @@ def task_mop_stroke():
     # a faint wet streak where the mop went
     sx = task_spill_x + random.uniform(-0.5, 0.5)
     sy = task_spill_y + random.uniform(-0.5, 0.5)
-    if len(task_streaks) < N_STREAKS:
-        task_streaks.append(add_decal(sx, sy, random.uniform(0.2, 0.35), STREAK_RGB, 30))
-    else:
-        sd = task_streaks[task_streak_i % N_STREAKS]
-        dec_x[sd] = sx
-        dec_y[sd] = sy
-        dec_a[sd] = 30
-        task_streak_i += 1
+    tk_streak(sx, sy, random.uniform(0.2, 0.35))
     if a <= 0:
         a = 0
         task_finish("mop")
@@ -1063,7 +1057,7 @@ def task_vm_hide():
     task_vm_show = 0
 
 
-def task_streak_at(x, y, r):
+def tk_streak(x, y, r):
     """A faint wet streak decal (ring of N_STREAKS that dry up in tasks_update)."""
     global task_streak_i
     if len(task_streaks) < N_STREAKS:
@@ -1077,17 +1071,13 @@ def task_streak_at(x, y, r):
         task_streak_i += 1
 
 
-def ease01(p):
-    return (1 - cosd(max(0, min(1, p)) * 180)) / 2
-
-
 def task_viewmodel():
     """Held item / hands (DESIGN viewmodel rule). Fills the engine rig list in the BODY frame
     (f forward, l left, u up from the eye, along the body yaw, no pitch): the renderer draws it
     with the normal camera, so looking up or down shows a real held object. Hands are only on
     screen while carrying something, for a quick reach on E and for punches; they rise from
     below the frame (~0.25 s) and drop away. Mop / broom: two fists on a pole whose head lies
-    flat on the floor (task_rig_pole); the rest are one model + offsets (task_rig_hand)."""
+    flat on the floor (rg_pole); the rest are one model + offsets (VM_MOT keyframes)."""
     global vm_kind, vm_fwd, vm_left, vm_up, vm_yaw, vm_pitch, vm_sh, fl_ox, task_vm_cur, task_vm_show
     global task_rig_carry, task_rig_yv, task_rig_lyaw, task_rig_lat, task_rig_par, task_rig_sk
     want = -1
@@ -1114,6 +1104,7 @@ def task_viewmodel():
     vm_yaw = 0
     vm_pitch = 0
     pose = 0
+    mist = -1
     rig_clear()
     if want == -1 and task_act_t > 0 and (task_act_kind == "reach" or task_act_kind == "punch"):
         # empty hand: rise from below, touch / thrust, drop out of view
@@ -1154,7 +1145,7 @@ def task_viewmodel():
     if vm_kind < 0:
         return
     if vm_kind == TVM_MOP or vm_kind == K_VM_BROOM:
-        task_rig_pole(p, arc, sway_l, sway_u - hide * TASK_VM_DROP)
+        rg_pole(p, arc, sway_l, sway_u - hide * TASK_VM_DROP)
         return
     # one-hand tools: the arm aims where you look (swings about the shoulder with the pitch);
     # carried things follow less. Still body-anchored: look far down and they leave the top.
@@ -1162,90 +1153,74 @@ def task_viewmodel():
     th = pitch * ka
     vm_fwd += 0.42 * cosd(th) - 0.05 * sind(th) - 0.42
     vm_up += 0.42 * sind(th) + 0.05 * cosd(th) - 0.05 + 0.06
+    m = -1
     if task_act_t > 0:
-        k = task_act_kind
-        if k == "stroke" and held == "spray":       # raise, squeeze the trigger, mist
-            vm_fwd += arc * 0.07
-            vm_up += arc * 0.06
-            vm_left += arc * 0.05
+        k = task_act_kind + ":" + held
+        if k in VM_MK:
+            m = VM_MK_M[VM_MK.index(k)]
+        elif task_act_kind in VM_MK:
+            m = VM_MK_M[VM_MK.index(task_act_kind)]
+        if m >= 0:
+            rg_mot(m, p)
+            vm_fwd += rg_mo[0]
+            vm_left += rg_mo[1]
+            vm_up += rg_mo[2]
+            vm_yaw += rg_mo[3]
+        if m == 2:                                  # spray: trigger squeezed, then the mist
             if p > 0.25 and p < 0.6:
                 pose = 1
             if p > 0.3:
-                q = (p - 0.3) / 0.7
-                rig_add(2, 0, 0.5 + vm_fwd + q * 0.45, -0.14 + vm_left + q * 0.06, -0.125 + vm_up + q * (0.04 + 0.45 * sind(th)), 0, 0, 0,
-                        0.03 + q * 0.16, q)
-        elif k == "stroke" and held == "rag":       # reach in and wipe in circles
-            r = min(1, p * 5) * min(1, (1 - p) * 5)
-            vm_fwd += 0.13 * r
-            vm_left += 0.03 * r + 0.06 * r * cosd(p * 720)
-            vm_up += 0.05 * r + 0.05 * r * sind(p * 720)
-            vm_yaw += -6 * r * sind(p * 720)
-        elif k == "stroke" and held == "plunger":   # pump down / up
-            vm_up += -0.12 * abs(sind(p * 360))
-            vm_fwd += 0.06 * arc
-        elif k == "stroke" and held == "squeegee":  # press on the glass, pull down
-            r = min(1, p * 6) * min(1, (1 - p) * 6)
-            vm_fwd += 0.14 * r
-            vm_up += (0.16 - 0.34 * ease01(p)) * r
-            vm_left += 0.05 * r
-        elif k == "stroke" and held == "plywood":   # hold the board, hammer swings (below)
-            vm_left += 0.03 * arc
-        elif k == "stroke":                         # generic swing
-            vm_fwd += arc * 0.25
-            vm_yaw += -10 * arc
-            vm_up += -arc * 0.06
-        elif k == "drink":                          # cup to the mouth
-            vm_up += arc * 0.17
-            vm_left += arc * 0.13
-            vm_fwd += -arc * 0.14
-        elif k == "dip" or k == "place":
-            vm_up += -arc * 0.16
-            vm_fwd += arc * 0.15
-        elif k == "punch":                          # swing with something in hand
-            vm_fwd += arc * 0.25
-            vm_yaw += -10 * arc
+                mist = (p - 0.3) / 0.7
+    if held == "box" or held == "dbox":
+        vm_up -= 0.05                               # carried low: the top edge cuts the lower view
     if held == "plywood":
         vm_left += 0.42                             # board in the left hand, hammer in the right
     vm_up += sway_u - hide * TASK_VM_DROP
     vm_left += sway_l
     vm_sh = tand(vm_pitch) * PROJ
     rig_add(0, vm_kind, vm_fwd, vm_left, vm_up, 0, 0, 0, vm_yaw, pose)
+    if mist >= 0:                                   # spray puff in front of the nozzle
+        rig_add(2, 0, 0.5 + vm_fwd + mist * 0.4, -0.14 + vm_left + mist * 0.05,
+                -0.125 + vm_up + mist * (0.03 + 0.4 * sind(th)), 0, 0, 0, 0.025 + mist * 0.12, mist)
     if held == "plywood":
         hu = 0
         hf = 0
-        if task_act_t > 0 and task_act_kind == "stroke":
-            if p < 0.55:
-                hu = 0.13 * ease01(p / 0.55)
-                hf = -0.05 * ease01(p / 0.55)
-            else:
-                q = min(1, (p - 0.55) / 0.15)
-                hu = 0.13 - 0.22 * q + 0.09 * max(0, (p - 0.75) / 0.25)
-                hf = -0.05 + 0.16 * q - 0.11 * max(0, (p - 0.75) / 0.25)
+        if m == 6:                                  # hammer: wind up, strike, bounce back
+            rg_mot(11, p)
+            hf = rg_mo[0]
+            hu = rg_mo[2]
         rig_add(0, K_VM_HAMMER, hf, sway_l - 0.02, hu + sway_u - hide * TASK_VM_DROP, 0, 0, 0, 0, 0)
     if vm_kind == TVM_FLASH:
         fl_ox = -vm_left * 1.2
 
 
-def task_rig_free(x, y):
-    """1 if the floor around (x, y) is open (walls / shelves only, objects don't count)."""
-    for k in range(4):
-        gx = math.floor((x + (0.12 if k % 2 == 0 else -0.12)) / CELL)
-        gy = math.floor((y + (0.12 if k < 2 else -0.12)) / CELL)
-        if gx < 0 or gy < 0 or gx >= MAP_W or gy >= MAP_H:
-            return 0
-        if cell_blocked(gy * MAP_W + gx) == 1:
-            return 0
-    return 1
+def rg_mot(m, p):
+    """rg_mo[0..7] = motion m at phase p (VM_MOT keyframes, models_vm.py)."""
+    kp = max(0, min(1, p)) * (VM_NK - 1)
+    k0 = min(VM_NK - 2, math.floor(kp))
+    fr = kp - k0
+    b = (m * VM_NK + k0) * 8
+    for c in range(8):
+        rg_mo[c] = VM_MOT[b + c] + (VM_MOT[b + 8 + c] - VM_MOT[b + c]) * fr
 
 
-def task_rig_arm(f, l, u, side):
+def rg_free(x, y):
+    """1 if the floor at (x, y) is open (walls / shelves only, objects don't count)."""
+    gx = math.floor(x / CELL)
+    gy = math.floor(y / CELL)
+    if gx < 1 or gy < 1 or gx >= MAP_W - 1 or gy >= MAP_H - 1:
+        return 0
+    return 1 - cell_blocked(gy * MAP_W + gx)
+
+
+def rg_arm(f, l, u, side):
     """Sleeve of the fist at (f, l, u) (side 1 left, -1 right): a forearm dropping back and out
     from the wrist to an elbow below the shoulder, so the arm comes up from your body."""
     rig_add(1, 0, 0.0, side * 0.2, -0.3, f - 0.17, l + side * 0.13, u - 0.21, 0.06, 0.045)
     rig_add(1, 0, f - 0.17, l + side * 0.13, u - 0.21, f - 0.03, l + side * 0.01, u - 0.012, 0.042, 0.028)
 
 
-def task_rig_pole(p, arc, sl, su):
+def rg_pole(p, arc, sl, su):
     """Mop / broom: head flat on the floor in front of the feet, a pole from it up into two
     fists, sleeves back to the shoulders. Stroke = side-to-side sweep (mop) or a flick (broom),
     dip = into the bucket and wring, running = pole carried upright."""
@@ -1262,26 +1237,17 @@ def task_rig_pole(p, arc, sl, su):
     lift = 0
     hyaw = 0
     if task_act_t > 0 and task_act_kind == "stroke":
-        if broom == 1:
-            e = ease01(p * 1.15) * task_rig_par
-            lh = 0.04 - 0.34 * e
-            d = 1.55 + 0.2 * p
-            lift = 0.07 * max(0, p - 0.8) * 5
-            hyaw = 22 * e
-            hl += -0.12 * e
-            hu -= 0.05 * arc
-            hf += 0.03 * arc
-        else:
-            sw = sind(p * 360) * task_rig_par
-            lh = 0.07 + 0.36 * sw
-            d = 1.62 + 0.2 * arc
-            hyaw = -20 * cosd(p * 360) * task_rig_par
-            hl += 0.10 * sw
-            hf += 0.05 * arc
-            hu -= 0.06 * arc
+        rg_mot(broom, p)
+        hf += rg_mo[0]
+        hl += rg_mo[1] * task_rig_par
+        hu += rg_mo[2]
+        d += rg_mo[4]
+        lh += rg_mo[5] * task_rig_par
+        lift = rg_mo[6]
+        hyaw = rg_mo[7] * task_rig_par
         if task_rig_sk < 2 and p > 0.3 + task_rig_sk * 0.4 and broom == 0:
             task_rig_sk += 1
-            task_streak_at(cam_x + d * cosd(yaw) + lh * sind(yaw), cam_y + d * sind(yaw) - lh * cosd(yaw), 0.18)
+            tk_streak(cam_x + d * cosd(yaw) + lh * sind(yaw), cam_y + d * sind(yaw) - lh * cosd(yaw), 0.18)
     elif task_act_t > 0 and task_act_kind == "dip":
         # over to the bucket, plunge, lift into the wringer with a twist, back down
         bf = 1.0
@@ -1295,24 +1261,20 @@ def task_rig_pole(p, arc, sl, su):
             if f2 > 0.55 and f2 < 2.2 and abs(l2) < f2:
                 bf = f2
                 bl = l2
-        m = ease01(p / 0.3) * (1 - ease01((p - 0.85) / 0.15))
+        rg_mot(12, p)
+        m = rg_mo[4]
         d += (bf - d) * m
         lh += (bl - lh) * m
-        lift = 0.62 * m
-        if p > 0.3 and p < 0.7:
-            lift -= 0.42 * sind((p - 0.3) / 0.4 * 180)
-        if p > 0.68 and p < 0.86:
-            hyaw = 160 * (p - 0.68) / 0.18
+        lift = rg_mo[6]
+        hyaw = rg_mo[7]
         hl += 0.25 * (bl - 0.07) * m
-        hu += 0.08 * m
-        if lift < 0.5:
-            hu -= 0.10 * m
-        hf += 0.08 * m
+        hu += rg_mo[2]
+        hf += rg_mo[0]
     # keep the head out of walls and shelves: pull it in toward the feet
     cy = cosd(yaw)
     sy = sind(yaw)
     k = 0
-    while k < 6 and task_rig_free(cam_x + d * cy + lh * sy, cam_y + d * sy - lh * cy) == 0:
+    while k < 6 and rg_free(cam_x + d * cy + lh * sy, cam_y + d * sy - lh * cy) == 0:
         d -= 0.1
         k += 1
     hl += sl
@@ -1322,8 +1284,8 @@ def task_rig_pole(p, arc, sl, su):
     hl += (-0.12 - hl) * c
     hu += (-0.27 - hu) * c
     zf = -cam_z + lift
-    ef = d + (hf - 0.28 - d) * c
-    el = lh + (hl - 0.3 - lh) * c
+    ef = d + (hf - 0.1 - d) * c
+    el = lh + (hl - 0.32 - lh) * c
     eu = zf + (hu + 1.25 - zf) * c
     # pole: the head end sits in the socket, the top end inside the upper fist
     sock = 0.15 if broom == 1 else 0.12
@@ -1339,9 +1301,9 @@ def task_rig_pole(p, arc, sl, su):
     ll = hl + (el - hl) * g
     lu = hu + (eu - hu) * g - c * 0.5
     ay = -atan2d(el - hl, ef - hf)
-    task_rig_arm(hf, hl, hu, 1)
+    rg_arm(hf, hl, hu, 1)
     rig_add(0, K_RIG_FIST_L, hf, hl, hu, 0, 0, 0, ay, 0)
-    task_rig_arm(lf, ll, lu, -1)
+    rg_arm(lf, ll, lu, -1)
     rig_add(0, K_RIG_FIST_R, lf, ll, lu, 0, 0, 0, ay, 0)
 
 with sprite("TasksVM", visible=False):

@@ -1693,7 +1693,7 @@ def rig_add(t, k, f, l, u, f2, l2, u2, a, b):
     rd_b.append(b)
 
 
-def rig_seg(x0, y0, x1, y1):
+def rg_seg(x0, y0, x1, y1):
     """Pen segment clipped to the stage (+ margin), so off-screen ends never get fenced."""
     t0 = 0
     t1 = 1
@@ -1728,9 +1728,10 @@ def rig_seg(x0, y0, x1, y1):
         pen_up()
 
 
-def rig_capsule(j, hz, L):
+def rg_cap(j, hz, L):
     """Entry j: 3D capsule (body frame f fwd / l left / u up from the eye) from radius rd_a
-    to rd_b, palette pair rd_k (dark, lit), tapered in 3 pieces, near-clipped at 0.1 m."""
+    to rd_b, palette pair rd_k (dark, lit), tapered in 3 pieces; the first end is near-clipped
+    at 0.1 m (the second must be farther)."""
     f0 = rd_f[j]
     l0 = rd_l[j]
     u0 = rd_u[j]
@@ -1739,20 +1740,12 @@ def rig_capsule(j, hz, L):
     u1 = rd_u2[j]
     r0 = rd_a[j]
     r1 = rd_b[j]
-    if f0 < 0.1 and f1 < 0.1:
-        return
-    if f0 < 0.1:
+    if f0 < 0.1:                    # only the shoulder end comes near the eye
         t = (0.1 - f0) / (f1 - f0)
         f0 = 0.1
         l0 += (l1 - l0) * t
         u0 += (u1 - u0) * t
         r0 += (r1 - r0) * t
-    elif f1 < 0.1:
-        t = (0.1 - f1) / (f0 - f1)
-        f1 = 0.1
-        l1 += (l0 - l1) * t
-        u1 += (u0 - u1) * t
-        r1 += (r0 - r1) * t
     c0 = MPAL_C[DIM[L] * N_MPAL + RIG_PAL[rd_k[j]]]
     c1 = MPAL_C[L * N_MPAL + RIG_PAL[rd_k[j] + 1]]
     for s in range(3):
@@ -1767,7 +1760,7 @@ def rig_capsule(j, hz, L):
         w = PROJ * (r0 + (r1 - r0) * (a + b) / 2) * 4 / (fa + fb)
         pen_set_color(c0)
         pen_set_size(w)
-        rig_seg(xa, ya, xb, yb)
+        rg_seg(xa, ya, xb, yb)
         # lit stripe toward the upper left
         dl = math.sqrt((xb - xa) ** 2 + (yb - ya) ** 2) + 0.001
         nx = -(yb - ya) / dl
@@ -1777,7 +1770,7 @@ def rig_capsule(j, hz, L):
             ny = -ny
         pen_set_color(c1)
         pen_set_size(w * 0.45)
-        rig_seg(xa + nx * w * 0.2, ya + ny * w * 0.2, xb + nx * w * 0.2, yb + ny * w * 0.2)
+        rg_seg(xa + nx * w * 0.2, ya + ny * w * 0.2, xb + nx * w * 0.2, yb + ny * w * 0.2)
 
 
 def draw_viewmodel():
@@ -1814,21 +1807,22 @@ def draw_viewmodel():
                 else:
                     draw_object(i, f, hz, 0)
         elif t == 1:
-            rig_capsule(j, hz, L)
+            rg_cap(j, hz, L)
         elif rd_f[j] > 0.1:
             # mist: a fan of fine droplets thinning out as it spreads
             cx = -PROJ * rd_l[j] / rd_f[j]
             cy = hz + PROJ * rd_u[j] / rd_f[j]
             rr = PROJ * rd_a[j] / rd_f[j]
             pen_set_color(MPAL_C[L * N_MPAL + RIG_PAL[6]])
-            n = math.floor(14 * (1 - rd_b[j])) + 2
-            print("MIST " + str(cx) + " " + str(cy) + " " + str(rr) + " " + str(n))
+            n = math.floor(18 * (1 - rd_b[j] * 0.7)) + 2
             for k in range(n):
                 ang = k * 137.5
                 rk = rr * math.sqrt((k + 0.5) / n)
-                pen_set_size(max(1, rr * 0.22 * (1 - rd_b[j])))
-                go_to_xy(cx + cosd(ang) * rk, cy + sind(ang) * rk * 0.7)
+                pen_set_size(max(1.5, rr * 0.3 * (1 - rd_b[j] * 0.8)))
+                mx = cx + cosd(ang) * rk
+                go_to_xy(mx, cy + sind(ang) * rk * 0.7)
                 pen_down()
+                set_x(mx + 0.6)
                 pen_up()
     obj_k[i] = -1
     pen_set_size(eng_pen)

@@ -148,6 +148,16 @@ open), 61 mop (both hands, diagonal handle, head bottom right), 62 cup,
 `VM_HELD_NAMES`/`VM_HELD_KINDS` map `held` to a kind. Parts sit 0.2–0.9 m from
 the eye: use `NEAR` ≤ 0.05 and skip `MODEL_DRAW_DIST`/LOD for them.
 
+**Held-item rig (animation pass).** Held items are drawn in the BODY frame (forward / left /
+up from the eye along the body yaw, no pitch) with the normal camera horizon, so looking up or
+down shows a real held object. tasks.py `task_viewmodel` fills the engine rig list (`rig_clear`,
+`rig_add`): type 0 = a model at an offset (kinds 60-68, 190-197, 149/150 fists), 3 = the same but
+wall-clipped (mop / broom head lying on the floor, kinds 151/152), 1 = pen capsule (pole, sleeves:
+shoulder -> elbow -> wrist, palette `RIG_PAL`), 2 = spray mist. Mop / broom (`rg_pole`): head on
+the floor ~1.6 m ahead, pole from it into two fists. One-hand tools swing about the shoulder with
+the pitch (0.75, carried things 0.4). Motions are keyframe tables `VM_MOT` (models_vm.py, 13 keys x
+8 channels per motion). Kind 153 = window squeegee. Free kinds left: 154-159.
+
 ## 4. People and poses
 
 * Every person faces +x; legs, arms, hands, shoes swing with `obj_anim`

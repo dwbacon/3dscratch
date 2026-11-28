@@ -29,17 +29,17 @@ from ..cctv import *
 from ..anomaly import *
 
 FILM_DT = 1 / 30
-FILM_START = 50               # 0 = all clips in order (1 mop, 2 restroom, 3 register, then the showcase); 50 = showcase only
+FILM_START = 0               # 0 = all clips in order (1 mop, 2 restroom, 3 register, then the showcase); 50 = showcase only
 # tool showcase: held item, pitch, seconds, action at 0.35 s ("" none) and its length
-SC_HELD = ["mop", "mop", "mop", "mop", "mop", "mop", "mop", "broom", "broom", "broom", "broom", "broom", "broom",
+SC_HELD = ["mop", "mop", "mop", "mop", "mop", "mop", "mop", "mop", "broom", "broom", "broom", "broom", "broom", "broom",
            "spray", "rag", "plunger", "squeegee", "box", "plywood", "plywood", "cup", "flashlight", "card", "bag"]
-SC_PITCH = [0, 0, -20, -20, -40, -40, -40, 0, 0, -20, -20, -40, -40,
+SC_PITCH = [0, 0, -20, -20, -40, -40, -40, -14, 0, 0, -20, -20, -40, -40,
             -12, -18, -36, 4, -6, -6, -6, -6, -4, -14, -10]
-SC_ACT = ["", "stroke", "", "stroke", "", "stroke", "dip", "", "stroke", "", "stroke", "", "stroke",
+SC_ACT = ["", "stroke", "", "stroke", "", "stroke", "dip", "run", "", "stroke", "", "stroke", "", "stroke",
           "stroke", "stroke", "stroke", "stroke", "", "stroke", "stroke", "drink", "", "", ""]
-SC_LEN = [0, 0.45, 0, 0.45, 0, 0.45, 0.6, 0, 0.35, 0, 0.35, 0, 0.35,
+SC_LEN = [0, 0.45, 0, 0.45, 0, 0.45, 0.6, 0, 0, 0.35, 0, 0.35, 0, 0.35,
           0.35, 0.6, 0.6, 0.6, 0, 0.4, 0.4, 0.9, 0, 0, 0]
-SC_DUR = [1.1, 1.0, 0.9, 1.0, 0.9, 1.0, 1.1, 1.1, 0.8, 0.9, 0.8, 0.9, 0.8,
+SC_DUR = [1.1, 1.0, 0.9, 1.0, 0.9, 1.0, 1.1, 2.0, 1.1, 0.8, 0.9, 0.8, 0.9, 0.8,
           1.5, 1.6, 1.6, 1.6, 1.4, 1.3, 0.9, 1.9, 1.4, 1.4, 1.4]
 FILM_WALK = 1.5              # m/s
 FILM_TURN = 140              # deg/s
@@ -138,7 +138,7 @@ with sprite("Game", costumes=[("canvas", "assets/canvas.svg", 800, 600)], visibl
     def film_step():
         """Scenario state machine. f_st = step, f_t = time in step. Sets task_sim for key presses."""
         global f_st, f_t, f_press, task_sim, px, py, yaw, pitch, f_j1, f_j2, clock, cust_bot, cust_auto, f_tx, f_ty
-        global task_bucket_water, held, f_i, f_fired, flashlight_on, f_near, job_dirt, f_plim
+        global task_bucket_water, held, f_i, f_fired, flashlight_on, f_near, job_dirt, f_plim, f_run
         task_sim = ""
         f_t += FILM_DT
         f_press -= FILM_DT
@@ -331,12 +331,12 @@ with sprite("Game", costumes=[("canvas", "assets/canvas.svg", 800, 600)], visibl
                 npc_spawn_pers(P_ID)
             if f_press <= 0:
                 f_press = 0.55
-                if cust_pov_on == 1 or cust_armed == 1:
+                if cust_pov_on == 1 or cust_armed == 1 or prompt == "[E] Ring up customer":
                     task_sim = "e"
                     if cust_co_ph == CO_SCAN and cust_co_req >= 0 and cust_co_req_ok == 0 and cust_item_left() == 0:
                         if cust_co_view == 0:
                             task_sim = "space"
-            if cust_stat_served >= 2 and cust_pov_on == 0 and f_t > 6:
+            if (cust_stat_served >= 2 and cust_pov_on == 0 and f_t > 6) or f_t > 75:
                 f_st = 40
                 f_t = 0
         elif f_st == 40:
@@ -355,8 +355,6 @@ with sprite("Game", costumes=[("canvas", "assets/canvas.svg", 800, 600)], visibl
             f_st = 51
             f_t = 0
         elif f_st == 51:
-            if held == "spray" and task_act_t > 0:
-                print("DBG n " + str(len(rd_t)) + " t0 " + str(rd_t[0]) + " f " + str(rd_f[0]) + " a " + str(rd_a[0]) + " b " + str(rd_b[0]) + " L " + str(vm_L))
             held = SC_HELD[f_i]
             flashlight_on = 1 if held == "flashlight" else 0
             if held == "flashlight":
@@ -364,9 +362,13 @@ with sprite("Game", costumes=[("canvas", "assets/canvas.svg", 800, 600)], visibl
             pitch += (SC_PITCH[f_i] - pitch) * 0.3
             if f_fired == 0 and f_t > (0.35 if f_i > 0 and SC_HELD[f_i] == SC_HELD[f_i - 1] else 0.65) and SC_ACT[f_i] != "":
                 f_fired = 1
-                task_act(SC_ACT[f_i], SC_LEN[f_i])
+                if SC_ACT[f_i] == "run":
+                    f_run = 1               # running with the mop: carried over the shoulder
+                else:
+                    task_act(SC_ACT[f_i], SC_LEN[f_i])
                 print("MARK act " + SC_HELD[f_i] + " " + str(SC_PITCH[f_i]) + " " + SC_ACT[f_i] + " " + str(f_frame))
             if f_t > SC_DUR[f_i]:
+                f_run = 0
                 f_i += 1
                 f_fired = 0
                 f_t = 0
@@ -393,7 +395,7 @@ with sprite("Game", costumes=[("canvas", "assets/canvas.svg", 800, 600)], visibl
 
     @when_flag_clicked
     def main():
-        global dt, game_state, f_plim, f_near, f_frame, f_i, f_fired, f_st, f_t, f_press, f_j1, f_j2, clock, act, cust_auto, f_tx, f_ty, f_ax, f_ay, f_az
+        global dt, game_state, running, moving, pl_bob, f_run, f_plim, f_near, f_frame, f_i, f_fired, f_st, f_t, f_press, f_j1, f_j2, clock, act, cust_auto, f_tx, f_ty, f_ax, f_ay, f_az
         hide()
         while load_done == 0:
             wait(0)
@@ -405,6 +407,7 @@ with sprite("Game", costumes=[("canvas", "assets/canvas.svg", 800, 600)], visibl
         cust_auto = 0
         f_near = 0.75
         f_plim = -42
+        f_run = 0
         f_st = FILM_START
         f_frame = 0
         f_i = 0
@@ -422,6 +425,10 @@ with sprite("Game", costumes=[("canvas", "assets/canvas.svg", 800, 600)], visibl
             dt = FILM_DT
             film_step()
             player_update()
+            if f_run == 1:
+                running = 1
+                moving = 1
+                pl_bob += 3.2 * FILM_DT * 180 / STEP_LEN
             npc_update()
             traffic_update()
             tasks_update()
