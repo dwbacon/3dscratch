@@ -104,7 +104,7 @@ _PL_CP2 = _PL_BASE + (
        (K_LIGHT_POLE, 3.55 * CELL, 2.62 * CELL, 0.12, 45),
        (K_LIGHT_POLE, 46.6 * CELL, 11.6 * CELL, 0, 180),
        (K_LIGHT_POLE, 1.0 * CELL, 11.4 * CELL, 0, 0),
-       (K_PARKED_CAR, 45.2 * CELL, 7.2 * CELL, 0, 90),
+       (K_PARKED_CAR, 45.2 * CELL, 9.2 * CELL, 0, 90),
        (K_SQUEEGEE, 12.75 * CELL, 7 * CELL, 0.15, 90), (K_SQUEEGEE, 34.75 * CELL, 7 * CELL, 0.15, 90),
        (K_NEWS_BOX, 18.0 * CELL, 12.5 * CELL, 0.12, 270),
        (K_ROUTE_SIGN, 46.5 * CELL, 2.5 * CELL, 0.12, 90),

@@ -36,7 +36,7 @@ from money import money_fmt
 _TR_KINDS = [K_CAR_SEDAN, K_CAR_PICKUP, K_CAR_MINIVAN, K_CAR_HATCH, K_TRUCK_SEMI, K_DELIVERY_TRUCK]
 TR_KIND = [k if (k < N_KINDS and MODEL_COUNT[k] > 0) else 14 for k in _TR_KINDS]
 TR_HALF = [2.3, 2.65, 2.5, 2.05, 8.0, 3.7]           # half length (m)
-TR_ARM = [h * 0.0 for h in TR_HALF]                  # centre -> rear axle (steering pivot)
+TR_ARM = [h * 0.75 for h in TR_HALF]                  # centre -> rear axle (steering pivot)
 TY_SEMI, TY_TRUCK = 4, 5
 TR_PAINTS = [0, 1, 2, 4, 7, 11] + ([32, 33, 34, 35, 36] if len(VARIANT_RGB) > 36 else [])
 TR_NPAINT = len(TR_PAINTS)
@@ -52,7 +52,7 @@ WB = -5.3
 NL = 2.6                        # lot lanes north / south of the pump islands
 SL = 6.1
 TURN_R = 1.6                    # minimum turning radius (m)
-PUMP_RATE = 60                  # cents per second
+PUMP_RATE = 90                  # cents per second
 
 # stop spots: pumps 0..3 (car heading east), 4 = shoulder in front of the store
 TR_SPOT_X = [8.0, 10.1, 20.6, 22.0, 15.0]
@@ -67,30 +67,30 @@ TR_NOZ_Y = [NL + 0.85, SL - 0.85, NL + 0.85, SL - 0.85, 0]
 TRUCK_DOOR_X, TRUCK_DOOR_Y = 13.8, 28.5
 
 # flags per route point
-F_STOP, F_REV, F_YIELD, F_PAUSE, F_END = 1, 2, 4, 8, 16
+F_STOP, F_REV, F_YIELD, F_PAUSE, F_END, F_GIVE, F_PIVOT = 1, 2, 4, 8, 16, 32, 64
 # route segments: (x, y, flags) lists; RT_* flatten them
 TR_SEGS = [
-    [(-3.0, EB, 0), (2.0, -1.3, 0), (3.3, 0.3, 0)],                                     # 0 turn in (from the EB lane)
-    [(3.2, 2.0, 0), (3.1, 3.6, 0), (3.5, 5.0, 0), (4.5, 5.9, 0), (5.9, SL, 0), (7.4, SL, 0)],   # 1 down into the south lane
-    [(11.0, SL, 0), (13.6, 5.8, 0), (14.9, 4.35, 0), (13.6, 2.9, 0), (11.0, NL, 0)],    # 2 U-turn in the gap (pump 1, faces west)
-    [(11.4, SL, 0), (14.4, 4.35, 0), (17.4, NL, 0)],                                    # 3 gap: south -> north lane
+    [(-3.0, EB, 0), (-1.0, EB, F_GIVE), (2.0, -1.3, 0), (3.3, 0.3, 0)],                 # 0 turn in (gives way to cars leaving)
+    [(3.2, 2.0, 0), (3.1, 3.6, 0), (3.5, 5.0, 0), (4.6, 5.75, 0), (5.9, SL, 0), (7.4, SL, 0)],   # 1 down into the south lane
+    [(11.4, SL, 0), (14.6, 5.9, F_PIVOT), (16.2, 4.35, F_PIVOT), (14.6, 2.75, 0), (12.6, NL, 0), (10.8, NL, 0)],   # 2 U-turn (pump 1, faces west)
+    [(11.4, SL, F_PIVOT), (13.0, 4.6, F_PIVOT), (14.4, 3.1, 0), (15.8, NL, 0), (18.0, NL, 0)],   # 3 gap: south -> north lane
     [(TR_SPOT_X[0], NL, F_STOP)],                                                       # 4 stop pump 1
     [(TR_SPOT_X[1], SL, F_STOP)],                                                       # 5 stop pump 2
     [(TR_SPOT_X[2], NL, F_STOP)],                                                       # 6 stop pump 3
     [(TR_SPOT_X[3], SL, F_STOP)],                                                       # 7 stop pump 4
     [(-3.0, EB, 0), (11.0, -1.3, 0), (13.0, 0.3, 0), (TR_SPOT_X[4], 0.5, F_STOP)],      # 8 pull over (EB)
     [(16.6, 0.4, F_YIELD), (18.6, -0.9, 0), (21.0, EB, 0), (95.0, EB, F_END)],          # 9 back onto the road
-    [(23.0, 2.6, 0), (24.4, 1.4, 0), (24.7, -0.1, F_YIELD)],                             # 10 north lane out (east)
-    [(23.8, 5.4, 0), (24.7, 3.8, 0), (24.7, 1.6, 0), (24.7, -0.1, F_YIELD)],            # 11 south lane out (east)
-    [(26.0, -1.3, 0), (28.3, EB, 0), (95.0, EB, F_END)],                                 # 12 join east
-    [(24.4, -2.7, 0), (23.1, -4.7, 0), (20.9, WB, 0), (-65.0, WB, F_END)],              # 13 join west
+    [(24.0, 2.6, F_PIVOT), (25.2, 1.3, F_YIELD + F_PIVOT)],                            # 10 north lane out (east)
+    [(23.4, 6.0, 0), (24.7, 3.8, F_PIVOT), (24.7, 1.4, F_YIELD)],                       # 11 south lane out (east)
+    [(25.2, -0.2, 0), (26.3, -1.4, 0), (28.3, EB, 0), (95.0, EB, F_END)],                # 12 join east
+    [(25.0, -0.8, 0), (24.4, -2.7, 0), (23.1, -4.7, 0), (20.9, WB, 0), (-65.0, WB, F_END)],   # 13 join west
     [(95.0, EB, F_END)],                                                                # 14 drive east
     [(-65.0, WB, F_END)],                                                               # 15 drive west
     [(27.5, EB, 0), (30.2, -1.0, 0), (31.0, 1.2, 0), (31.0, 22.0, 0), (32.4, 25.4, 0), (34.5, 26.8, 0),
      (37.0, 27.0, F_PAUSE), (28.0, 27.0, F_REV), (10.1, 27.0, F_REV + F_STOP)],         # 16 truck backs into the alley
     [(16.0, 27.0, 0), (28.0, 27.0, 0), (30.6, 25.0, 0), (31.0, 21.0, 0), (31.0, 1.0, 0), (31.2, 0.2, F_YIELD),
      (32.3, -1.3, 0), (34.5, EB, 0), (95.0, EB, F_END)],                                # 17 truck leaves
-    [(3.6, NL, 0), (3.3, 1.6, 0), (3.3, 0.3, F_YIELD)],                                  # 18 pump 1 out (west driveway)
+    [(4.6, NL, F_YIELD), (3.6, NL, F_PIVOT), (3.3, 1.4, F_PIVOT), (3.4, 0.3, F_PIVOT)],  # 18 pump 1 out (west driveway)
     [(4.4, -1.2, 0), (6.6, EB, 0), (95.0, EB, F_END)],                                   # 19 west driveway -> east
     [(2.4, -2.7, 0), (1.0, -4.7, 0), (-1.2, WB, 0), (-65.0, WB, F_END)],                # 20 west driveway -> west
 ]
@@ -111,7 +111,7 @@ PS_IDLE, PS_CALL, PS_WAIT, PS_PUMPING, PS_DONE, PS_OFF, PS_BLOCKED = 0, 1, 2, 3,
 
 def traffic_init():
     global tr_ready, tr_obj, tr_mode, tr_ty, tr_v, tr_vmax, tr_plan, tr_pump, tr_si, tr_wi, tr_nq, tr_sq
-    global tr_t, tr_st, tr_blk, tr_honk, tr_snd, tr_drv, tr_owed, tr_done, tr_noz, tr_doff, tr_passed
+    global tr_t, tr_st, tr_snd, tr_drv, tr_owed, tr_done, tr_noz, tr_doff
     global pump_state, pump_auth, pump_cents, pump_car, pump_target, pump_pre, tr_pumps_off
     global tr_calls, tr_driveoffs, tr_next_road, tr_next_pull, tr_doff_clock, tr_call_note, tr_served
     global tr_delivery_state, tr_delivery_clock, tr_truck, tr_truck_wait, tr_truck_clock
@@ -130,15 +130,12 @@ def traffic_init():
     tr_nq = []
     tr_t = []
     tr_st = []
-    tr_blk = []
-    tr_honk = []
     tr_snd = []
     tr_drv = []
     tr_owed = []
     tr_done = []
     tr_noz = []
     tr_doff = []
-    tr_passed = []
     tr_sq = []
     for i in range(TR_MAX):
         tr_obj.append(0)
@@ -153,15 +150,12 @@ def traffic_init():
         tr_nq.append(0)
         tr_t.append(0)
         tr_st.append(0)
-        tr_blk.append(0)
-        tr_honk.append(0)
         tr_snd.append(0)
         tr_drv.append(0)
         tr_owed.append(0)
         tr_done.append(0)
         tr_noz.append(0)
         tr_doff.append(0)
-        tr_passed.append(0)
         for k in range(TR_Q):
             tr_sq.append(0)
     pump_state = [0, 0, 0, 0]
@@ -230,6 +224,7 @@ def tr_free_spot(c):
             pump_car[p] = -1
             pump_state[p] = PS_OFF if tr_pumps_off == 1 else PS_IDLE
             pump_auth[p] = 0
+            pump_cents[p] = 0
             npc_pump_used[p] = 0
     tr_pump[c - 1] = -1
 
@@ -246,9 +241,14 @@ def tr_unpump(c):
 
 def tr_spawn(ty, plan, eb, x):
     """a car entering Route 9 at x (eb = 1 eastbound); its route is queued by the caller."""
+    ly = EB if eb == 1 else WB
+    for c in range(1, TR_MAX + 1):
+        if tr_mode[c - 1] > 0:
+            if abs(obj_x[tr_obj[c - 1]] - x) < 14 and abs(obj_y[tr_obj[c - 1]] - ly) < 1:
+                return 0
     for c in range(1, TR_MAX + 1):
         if tr_mode[c - 1] == 0:
-            o = spawn_obj(TR_KIND[ty], x, EB if eb == 1 else WB, 0 if eb == 1 else 180)
+            o = spawn_obj(TR_KIND[ty], x, ly, 0 if eb == 1 else 180)
             obj_c1[o] = TR_PAINTS[random.randint(0, TR_NPAINT - 1)]
             tr_obj[c - 1] = o
             tr_mode[c - 1] = 1
@@ -262,13 +262,11 @@ def tr_spawn(ty, plan, eb, x):
             tr_wi[c - 1] = 0
             tr_t[c - 1] = 0
             tr_st[c - 1] = 0
-            tr_blk[c - 1] = 0
             tr_drv[c - 1] = -1
             tr_noz[c - 1] = -1
             tr_owed[c - 1] = 0
             tr_done[c - 1] = 0
             tr_doff[c - 1] = 0
-            tr_passed[c - 1] = 0
             return c
     return 0
 
@@ -489,15 +487,18 @@ def tr_block(c, x, y, hx, hy, v):
     look = 5 + v * 1.7
     half = TR_HALF[tr_ty[c - 1]]
     lim = 99
-    ghost = 1 if tr_blk[c - 1] >= 5 else 0
     for j in range(1, TR_MAX + 1):
         if tr_mode[j - 1] > 0 and j != c:
-            if ghost == 0 or tr_mode[j - 1] == 2:
-                oj = tr_obj[j - 1]
-                rx = obj_x[oj] - x
-                ry = obj_y[oj] - y
-                fw = rx * hx + ry * hy
-                if fw > 0 and abs(ry * hx - rx * hy) < 1.9:
+            oj = tr_obj[j - 1]
+            rx = obj_x[oj] - x
+            ry = obj_y[oj] - y
+            fw = rx * hx + ry * hy
+            # parked cars only block their own lane (lot paths are laid out around the spots)
+            if fw > 0 and abs(ry * hx - rx * hy) < (1.0 if tr_mode[j - 1] == 2 and y > -1.2 else 1.9):
+                # two cars waiting on each other: the lower id goes first
+                jx = cosd(obj_yaw[oj])
+                jy = sind(obj_yaw[oj])
+                if c > j or tr_mode[j - 1] == 2 or tr_v[j - 1] > 0.5 or rx * jx + ry * jy > 0 or abs(rx * jy - ry * jx) > 1.9:
                     g = (fw - half - TR_HALF[tr_ty[j - 1]] - 1.2) * 1.3
                     if g < lim:
                         lim = g
@@ -526,17 +527,20 @@ def tr_block(c, x, y, hx, hy, v):
     return lim
 
 
-def tr_road_clear(x):
-    """no through traffic about to cross x (for a car pulling out)."""
+def tr_road_clear(c, x, y, road):
+    """nobody else moving near (x, y) and (road = 1) no through traffic about to cross x."""
+    hx = cosd(obj_yaw[tr_obj[c - 1]])
+    hy = sind(obj_yaw[tr_obj[c - 1]])
     for j in range(1, TR_MAX + 1):
-        if tr_mode[j - 1] == 1:
+        if tr_mode[j - 1] == 1 and j != c:
             o = tr_obj[j - 1]
-            if obj_y[o] < -1.5:
-                d = obj_x[o] - x
-                if cosd(obj_yaw[o]) < 0:
-                    d = -d
-                if d < 5 and d > -38:
-                    return 0
+            d = obj_x[o] - x
+            if cosd(obj_yaw[o]) < 0:
+                d = -d
+            if road == 1 and obj_y[o] < -1.5 and d < 5 and d > -55:
+                return 0
+            if abs(obj_x[o] - x) + abs(obj_y[o] - y) < 7 and (obj_x[o] - x) * hx + (obj_y[o] - y) * hy > 0:
+                return 0
     return 1
 
 
@@ -556,13 +560,14 @@ def tr_drive(c):
     dist = math.sqrt(dx * dx + dy * dy)
     rev = 1 if fl % 4 >= 2 else 0
     y0 = obj_yaw[o]
-    arm = TR_ARM[tr_ty[c - 1]] * (1 - 2 * rev)
-    # pure pursuit from the rear axle (the front axle when reversing)
-    want = atan2d(dy + sind(y0) * arm, dx + cosd(y0) * arm) + 180 * rev
+    want = atan2d(dy, dx) + 180 * rev
+    # tight exits (F_PIVOT): turn about the rear axle so the tail doesn't swing into the island
+    arm = TR_ARM[tr_ty[c - 1]] if fl >= F_PIVOT else 0
+
     err = (want - y0 + 540) % 360 - 180
     ae = abs(err)
     cur = tr_v[c - 1]
-    turn = max(cur, 0.6) / TURN_R * 57.3 * dt
+    turn = cur / TURN_R * 57.3 * dt
     if err > turn:
         err = turn
     if err < -turn:
@@ -577,12 +582,13 @@ def tr_drive(c):
     vt = tr_vmax[c - 1]
     if y > -1.2:
         vt = 4.5 if rev == 0 else 1.6
-    if ae > 8:
-        vt = min(vt, 1.4 + 7 * max(0, 1 - ae / 90))
-    if fl % 2 == 1 or fl % 16 >= 4:
-        vt = min(vt, math.sqrt(6 * dist))
-    elif fl < 16:
-        vt = min(vt, 4 + dist * 0.4)          # brake for the turn-in / the lot
+    a = 99 if ae < 8 else (8.4 - ae * 0.078 if ae < 90 else 1.4)
+    if fl % 2 == 1 or fl % 16 > 3:
+        a = math.sqrt(6 * dist)
+    elif fl % 32 < 16:
+        a = 4 + dist * 0.4                    # brake for the turn-in / the lot
+    if a < vt:
+        vt = a
     if rev == 1:
         hx = -hx
         hy = -hy
@@ -593,49 +599,42 @@ def tr_drive(c):
     lim = tr_block(c, x, y, hx, hy, cur)
     if lim < vt:
         vt = lim
-    if vt > cur:
-        cur = min(vt, cur + 3.5 * dt)
-    else:
-        cur = max(vt, cur - 8 * dt)
+    a = cur + 3.5 * dt
+    if vt < a:
+        a = vt
+    if a < cur - 8 * dt:
+        a = cur - 8 * dt
+    cur = a
     tr_v[c - 1] = cur
-    # stuck: honk at the player; behind a moving car for 5 s -> ignore moving cars for 2 s
-    if tr_blk[c - 1] >= 5:
-        tr_blk[c - 1] += dt
-        if tr_blk[c - 1] > 7:
-            tr_blk[c - 1] = 0
-    elif cur < 0.4 and vt < 0.4 and fl % 8 < 4:
-        tr_blk[c - 1] += dt
-        if tr_by_player == 1:
-            tr_blk[c - 1] = min(tr_blk[c - 1], 2)
-            tr_honk[c - 1] -= dt
-            if tr_honk[c - 1] <= 0 and tr_blk[c - 1] > 0.8:
-                tr_honk[c - 1] = 3.5
-                sfx_at("car_horn", x, y)
-                if tr_honked == 0:
-                    tr_honked = 1
-                    play_line("car_honk_1")
-    else:
-        tr_blk[c - 1] = 0
+    # stopped by the player: honk
+    if cur < 0.4 and tr_by_player == 1:
+        tr_snd[c - 1] -= dt
+        if tr_snd[c - 1] <= 0:
+            tr_snd[c - 1] = 3.5
+            sfx_at("car_horn", x, y)
+            if tr_honked == 0:
+                tr_honked = 1
+                play_line("car_honk_1")
     x += hx * cur * dt
     y += hy * cur * dt
     obj_x[o] = x
     obj_y[o] = y
-    if tr_passed[c - 1] == 0 and y < -1.2 and abs(x - px) < cur + 3:
-        tr_passed[c - 1] = 1
+    if tr_plan[c - 1] == P_PASS and tr_doff[c - 1] == 0 and abs(x - px) < cur + 3:
+        tr_doff[c - 1] = 1
         sfx_at("truck_pass" if tr_ty[c - 1] == TY_SEMI else "car_pass", x, y)
     # next point?
     tr_t[c - 1] += dt
     acc = 1.5
     if y > -1.2:
-        acc = max(0.5, cur * 0.3)
+        acc = 0.5 + cur * 0.2
     if fl % 8 >= 4:
         acc = 0.6
     if fl % 2 == 1 or fl % 16 >= 8:
         acc = 0.35
     if dist < acc or tr_t[c - 1] > 14 or abs(x) > 100:
-        if fl % 8 >= 4:
-            # yield to through traffic before pulling out
-            if tr_road_clear(x) == 0 and tr_t[c - 1] < 25:
+        if fl % 8 >= 4 or fl % 64 >= 32:
+            # yield to through traffic before pulling out / give way in the driveway
+            if tr_road_clear(c, x, y, 1 if fl % 8 >= 4 else 0) == 0 and tr_t[c - 1] < 25:
                 tr_v[c - 1] = 0
                 return
         if fl % 32 >= 16 or abs(x) > 100:
@@ -732,12 +731,13 @@ def tr_stopped(c):
     tr_t[c - 1] = t
     if p >= 0 and p < 4:
         if pump_state[p] == PS_PUMPING:
-            pump_cents[p] = min(pump_target[p], pump_cents[p] + PUMP_RATE * dt)
+            pump_cents[p] += PUMP_RATE * dt
             tr_snd[c - 1] -= dt
             if tr_snd[c - 1] <= 0:
                 tr_snd[c - 1] = 2.2
                 sfx_at("pump_run", PUMP_X[p], PUMP_Y[p])
-            if pump_cents[p] >= pump_target[p]:
+            if pump_cents[p] > pump_target[p]:
+                pump_cents[p] = pump_target[p]
                 pump_state[p] = PS_DONE
                 sfx_at("pump_handle", PUMP_X[p], PUMP_Y[p])
                 if pump_auth[p] == 0:
@@ -888,9 +888,14 @@ def tr_schedule():
 
 
 def traffic_update():
-    global tr_calls, tr_slow_said, tr_delivery_state, tr_truck
-    if tr_ready != 1:
-        traffic_init()
+    global tr_calls, tr_slow_said, tr_delivery_state, tr_truck, tr_clock
+    # self-start, and catch a new game / retry even if core doesn't call us (clock jumped back)
+    if tr_ready != 1 or clock < tr_clock - 30:
+        if act >= 3 and tr_ready == 1:
+            traffic_retry()
+        else:
+            traffic_init()
+    tr_clock = clock
     tr_schedule()
     for c in range(1, TR_MAX + 1):
         m = tr_mode[c - 1]

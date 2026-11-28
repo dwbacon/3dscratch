@@ -5,8 +5,10 @@
 Real engine + traffic.py; CUSTOMERS/JOBS hand-offs are the traffic_stubs fallbacks (cars self-serve),
 the test "console" authorizes any CALL pump after 4 s. 3 sim steps of 0.05 s per frame, the story
 clock runs at 0.5 game min per sim second from 9:35 PM; at 200 s it jumps to act 3 (1:58 AM).
-Camera: 0-40 s front overview, 40-60 driveway, 60-72 the player stands in the north lane
-(honk), then the alley while the delivery truck is around, then the front again.
+Camera: follows the first car on the lot from (14, 1.0); 40-58 s and after 215 s looks at Route 9
+from the shoulder; 60-72 s the player stands in the north lane (honk); the alley while the
+delivery truck is around. HIT / OVERLAP lines flag a car corner inside a pump island or the store
+front, or two cars closer than 2 m.
 """
 
 from ..traffic_stubs import *
@@ -93,7 +95,7 @@ with sprite("Game", costumes=[("canvas", "../assets/canvas.svg", 800, 600)], vis
                                 ox = obj_x[o] - obj_x[tr_obj[c2 - 1]]
                                 oy = obj_y[o] - obj_y[tr_obj[c2 - 1]]
                                 if ox * ox + oy * oy < 4 and fr % 3 == 0:
-                                    print(f"OVERLAP cars {c} {c2} at {round(obj_x[o], 1)},{round(obj_y[o], 1)} t {round(t_sim, 1)}")
+                                    print(f"OVERLAP cars {c} {c2} at {round(obj_x[o], 1)},{round(obj_y[o], 1)} t {round(t_sim, 1)} | {tr_plan[c - 1]} {tr_pump[c - 1]} seg {tr_si[c - 1]}.{tr_wi[c - 1]} v {round(tr_v[c - 1], 1)} yaw {round(obj_yaw[o])} | {tr_plan[c2 - 1]} {tr_pump[c2 - 1]} seg {tr_si[c2 - 1]}.{tr_wi[c2 - 1]} v {round(tr_v[c2 - 1], 1)} yaw {round(obj_yaw[tr_obj[c2 - 1]])} at {round(obj_x[tr_obj[c2 - 1]], 1)},{round(obj_y[tr_obj[c2 - 1]], 1)}")
                         for q in range(4):
                             hl = TR_HALF[tr_ty[c - 1]] * (1 if q < 2 else -1)
                             hw = 0.85 * (1 if q % 2 == 0 else -1)
@@ -121,7 +123,9 @@ with sprite("Game", costumes=[("canvas", "../assets/canvas.svg", 800, 600)], vis
                             tc = c
             cx = 14
             cy = 1.0
-            if t_sim > 60 and t_sim < 72:
+            if (t_sim > 40 and t_sim < 58) or t_sim > 215:
+                view(12, 0.4, 320, -2, 1.62)          # Route 9 from the shoulder
+            elif t_sim > 60 and t_sim < 72:
                 view(7.5, 2.7, 180, -4, 1.62)          # stand in the north lane: honk
             elif tr_delivery_state >= 1 and tr_delivery_state <= 3 and act == 1:
                 view(2.6, 26.9, 0, -6, 2.4)

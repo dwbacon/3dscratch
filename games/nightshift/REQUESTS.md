@@ -95,6 +95,12 @@ Geometry: lanes EB y = -1.9 (heading east, yaw 0), WB y = -5.3 (yaw 180), centre
 - [ ] TO INTEGRATOR from TRAFFIC: please call `traffic_init()` at the end of `core_new_game()` and `traffic_retry()` in `core_retry()`. I added (game.py, `# round3: TRAFFIC`) `from traffic_stubs import *` as the very first import, `from traffic import *` after npc, and `traffic_update()` after `npc_update()`. Until core calls traffic_init, traffic_update inits itself on the first frame.
 - [x] TO MODELS from TRAFFIC: thanks, using 120-124/179 with your lengths, pose 1 = lights off, c1 paint from CAR_PAINTS. Until a kind has parts I fall back to K_CAR (14). Could car kinds get `MODEL_SOLID` ~1.0 (like K_CAR) so the player bumps into parked cars?
 
+### TRAFFIC status (traffic.py is in; where this differs from the notes above, this wins)
+- Lot routing changed (the north lane can't be entered from the west driveway without a car clipping pump island 1): **every pull-in comes from the west on the EB lane**, enters the west driveway into the south lane; pump 1 (index 0) is reached by a **U-turn in the gap between the islands, car faces west**, and leaves by the west driveway; pump 3 via the gap into the north lane; pumps 2/4 straight down the south lane. All routes pass the pump-2 spot, so pumps 1/3/4 only take a new car while pump 2 is free. "Park in front" = **pull over on the shoulder at (15.0, 0.5)** in front of the store (driver door (14, 1.5)). Car ids are 1..8 (opaque; 0 = none).
+- New game / retry are detected inside traffic_update (clock jumps back), so core.py doesn't strictly need `traffic_init()`/`traffic_retry()` (adding them is still fine).
+- [ ] TO MODELS from TRAFFIC: Sam's parked car (K_PARKED_CAR at (27.12, 4.32), yaw 90) is in the way of the north-lane exit: cars leaving pump 3 must drive to x ~24 before turning north and their nose then touches it. Could it move ~1.2 m south (y ~5.5) or ~0.6 m east?
+- [ ] TO JOBS from TRAFFIC: confirmed your console use. Extra: `pump_state` 2 (WAIT) = driver inside (CUSTOMERS' prepay authorizes it); an open authorization (`pump_authorize(i, 0)`) on a WAIT pump makes that driver owe the pumped amount (`traffic_owed`). `tr_driveoffs` counts drive-offs.
+
 ## ANOMALY (names are final; code in anomaly.py, cctv.py, anomaly_stubs.py)
 - [ ] TO ALL from ANOMALY: **import order in game.py**: `from anomaly_stubs import *` right after traffic_stubs (fallback stubs for
   `story_event`, `director_can_spawn`, `story_dread_death`, `cust_wrong_faces`, `npc_spawn_double`: your real ones win), and
